@@ -62,7 +62,7 @@ fn ensure_model(name: &str) -> Result<(), String> {
             );
             announced = true;
         }
-        let pct = if total > 0 { done * 100 / total } else { 0 };
+        let pct = (done * 100).checked_div(total).unwrap_or(0);
         print!(
             "\r  {pct:>3}%  {:.0} / {:.0} MB",
             done as f64 / 1e6,
