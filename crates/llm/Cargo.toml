@@ -1,0 +1,13 @@
+[package]
+name = "cowriter-llm"
+description = "Model backends for Cowriter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cowriter-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+# Plain HTTP only for now: the prototype talks to a local model server.
+ureq = { version = "2", default-features = false, features = ["json"] }

@@ -1,0 +1,11 @@
+[package]
+name = "cowriter-core"
+description = "Platform-independent suggestion logic for Cowriter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+dirs = "6"

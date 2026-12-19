@@ -1,1 +1,75 @@
-# cowriter
+# Cowriter
+
+Free, open-source AI autocomplete for any app. Cowriter suggests the rest of your
+sentence as you type, in grey at the caret. Press **Tab** to take the next word.
+No account, no subscription, no daily limit, and your text never leaves your computer.
+
+> Status: early prototype. macOS (Apple Silicon) works today; Windows and Linux are next.
+
+## How it works
+
+1. Cowriter reads the text before your caret through the operating system's
+   accessibility API (it skips password fields and password managers).
+2. When you pause, it asks a small language model running on your own machine
+   to continue the sentence.
+3. The suggestion appears in a click-through overlay at the caret. Tab types the
+   next word, Shift+Tab types all of it, Esc hides it, and typing on just updates it.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| Tab | Accept the next word |
+| Shift+Tab | Accept the whole suggestion |
+| Esc | Dismiss |
+| Keep typing | The suggestion follows along, or goes away if you type something else |
+
+## Try it on macOS
+
+You need Rust (`curl https://sh.rustup.rs -sSf | sh`) and a local model server.
+The default is [Ollama](https://ollama.com):
+
+```sh
+ollama pull gemma3:1b
+git clone https://github.com/MTGMAD/cowriter && cd cowriter
+cargo run --release
+```
+
+The first run asks for **Accessibility** access, and macOS may also ask for
+**Input Monitoring**. Grant both to the app you started Cowriter from (for example
+Terminal or iTerm) in System Settings > Privacy & Security, then run it again.
+
+Use `RUST_LOG=cowriter=debug cargo run --release` to see each request and reply.
+
+## Settings
+
+The first run writes a config file to
+`~/Library/Application Support/cowriter/config.toml` (macOS),
+`%APPDATA%\cowriter\config.toml` (Windows) or `~/.config/cowriter/config.toml` (Linux).
+See [config.example.toml](config.example.toml) for every option, including how to use
+LM Studio or llama.cpp's `llama-server` instead of Ollama, and per-app on/off rules.
+
+Code editors and terminals are off by default; password managers are always off.
+
+## Roadmap
+
+- [x] macOS prototype: suggestions, Tab / Shift+Tab / Esc, per-app rules, password-field skip
+- [ ] Built-in model (llama.cpp), so nothing else needs installing
+- [ ] Settings window and menu-bar icon (Tauri)
+- [ ] Windows (UI Automation, keyboard hook, overlay)
+- [ ] Linux (AT-SPI; X11 first, then an IBus engine for Wayland)
+- [ ] Typo fixes, number-key word alternatives, emoji shortcodes
+- [ ] Learns your vocabulary (stored encrypted, on your machine only)
+- [ ] Battery mode, terminal and coding-agent support, more languages
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `crates/core` | Config, prompt building, cleaning model replies, suggestion state |
+| `crates/llm` | Model backends (Ollama, OpenAI-compatible servers) |
+| `crates/app` | The `cowriter` binary: engine plus one OS layer per platform |
+
+## License
+
+[GPL-3.0-or-later](LICENSE). Cowriter is an independent project written from scratch.

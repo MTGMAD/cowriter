@@ -1,0 +1,28 @@
+# Cowriter settings. Copy the parts you want to change into your config.toml.
+
+enabled = true
+debounce_ms = 150        # pause after typing before asking the model
+max_words = 8            # longest suggestion
+min_context_chars = 3    # don't suggest in nearly empty fields
+context_chars = 1500     # how much text before the caret the model sees
+
+[backend]
+# "ollama" (default) or "open_ai" for any OpenAI-compatible server.
+kind = "ollama"
+url = "http://127.0.0.1:11434"
+model = "gemma3:1b"
+timeout_ms = 4000
+
+# LM Studio:
+# kind = "open_ai"
+# url = "http://127.0.0.1:1234"
+# model = "your-loaded-model-id"
+#
+# llama.cpp:  llama-server -m model.gguf --port 8080
+# kind = "open_ai"
+# url = "http://127.0.0.1:8080"
+
+[apps]
+# Matched against the macOS bundle id (or the Windows/Linux executable name).
+disabled = []                       # e.g. ["com.apple.mail"]
+enabled = []                        # turn on code editors or terminals, e.g. ["com.microsoft.vscode"]

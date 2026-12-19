@@ -1,0 +1,90 @@
+//! The ghost-text panel: borderless, transparent, click-through, never focused.
+
+use crate::engine::Rect;
+use objc2::rc::Retained;
+use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSBackingStoreType, NSColor, NSFont, NSPanel, NSScreen, NSStatusWindowLevel, NSTextField,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+pub struct Overlay {
+    mtm: MainThreadMarker,
+    panel: Retained<NSPanel>,
+    label: Retained<NSTextField>,
+    visible: bool,
+}
+
+impl Overlay {
+    pub fn new(mtm: MainThreadMarker) -> Self {
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(10.0, 10.0));
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setOpaque(false);
+        panel.setBackgroundColor(Some(&NSColor::clearColor()));
+        panel.setHasShadow(false);
+        panel.setIgnoresMouseEvents(true);
+        panel.setLevel(NSStatusWindowLevel);
+        panel.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+
+        let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        label.setDrawsBackground(false);
+        label.setBezeled(false);
+        label.setEditable(false);
+        label.setSelectable(false);
+        panel.setContentView(Some(&label));
+
+        Self {
+            mtm,
+            panel,
+            label,
+            visible: false,
+        }
+    }
+
+    /// Shows `text` starting at the caret. `caret` is in top-left-origin screen points.
+    pub fn show(&mut self, text: &str, caret: Rect) {
+        let font_size = (caret.h * 0.78).clamp(10.0, 40.0);
+        self.label
+            .setFont(Some(&NSFont::systemFontOfSize(font_size)));
+        self.label.setStringValue(&NSString::from_str(text));
+        self.label.sizeToFit();
+        let size = self.label.frame().size;
+
+        // Accessibility uses a top-left origin on the primary screen; AppKit uses bottom-left.
+        let screens = NSScreen::screens(self.mtm);
+        let primary_height = screens
+            .firstObject()
+            .map(|s| s.frame().size.height)
+            .unwrap_or(0.0);
+        let caret_bottom = primary_height - (caret.y + caret.h);
+        // Center the label's line on the caret's line.
+        let y = caret_bottom + (caret.h - size.height) / 2.0;
+        let frame = NSRect::new(NSPoint::new(caret.x + 1.0, y), size);
+        self.panel.setFrame_display(frame, true);
+        if !self.visible {
+            self.panel.orderFrontRegardless();
+            self.visible = true;
+        }
+    }
+
+    pub fn hide(&mut self) {
+        if self.visible {
+            self.panel.orderOut(None);
+            self.visible = false;
+        }
+    }
+}
