@@ -166,9 +166,8 @@ impl Worker<'_> {
 
         let mut sampler = LlamaSampler::greedy();
         let mut out_bytes: Vec<u8> = Vec::new();
-        let mut pos = tokens.len() as i32;
         let mut logits_idx = batch.n_tokens() - 1;
-        for _ in 0..max_tokens {
+        for pos in (tokens.len() as i32..).take(max_tokens as usize) {
             let tok = sampler.sample(&self.ctx, logits_idx);
             if vocab.is_eog(tok) {
                 break;
@@ -184,7 +183,6 @@ impl Worker<'_> {
             batch
                 .add(tok, pos, &[0], true)
                 .map_err(|e| format!("batch: {e}"))?;
-            pos += 1;
             if let Err(e) = self.ctx.decode(&mut batch) {
                 self.reset();
                 return Err(format!("decode: {e}"));
