@@ -194,6 +194,7 @@ dependencies = [
  "core-foundation-sys",
  "cowriter-core",
  "cowriter-llm",
+ "dirs",
  "env_logger",
  "log",
  "objc2",

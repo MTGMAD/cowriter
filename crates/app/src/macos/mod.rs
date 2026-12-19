@@ -7,6 +7,9 @@
 mod ffi;
 mod overlay;
 mod platform;
+mod ui;
+
+pub use ui::fail;
 
 use crate::engine::{Engine, Key, KeyAction, Platform};
 use core_foundation::base::TCFType;
@@ -43,14 +46,13 @@ thread_local! {
 /// with instructions if one is missing.
 pub fn check_permissions() {
     if !accessibility_trusted(true) {
-        eprintln!(
-            "\nCowriter needs permission to read the text you type.\n\
-             macOS 27.3 and later: System Settings > Privacy & Security > System & App Protection Override,\n\
-             click +, and add the app you ran Cowriter from (for example Terminal).\n\
-             Older macOS: System Settings > Privacy & Security > Accessibility, and turn that app on.\n\
-             Then quit that app (Cmd+Q) and start Cowriter again.\n"
+        fail(
+            "Cowriter needs permission to read the text you type.",
+            "macOS 27.3 and later: System Settings > Privacy & Security > System & App Protection Override. \
+             Click +, add Cowriter (or Terminal if you started it from there), and allow it.\n\n\
+             Older macOS: System Settings > Privacy & Security > Accessibility, and turn Cowriter on.\n\n\
+             Then start Cowriter again.",
         );
-        std::process::exit(1);
     }
     // Creating a tap is the only reliable test for Input Monitoring.
     let tap = unsafe {
@@ -65,12 +67,11 @@ pub fn check_permissions() {
     };
     if tap.is_null() {
         unsafe { CGRequestListenEventAccess() };
-        eprintln!(
-            "\nCowriter needs Input Monitoring access to see when you press Tab.\n\
-             Open System Settings > Privacy & Security > Input Monitoring, turn on the app you ran\n\
-             Cowriter from (for example Terminal), then quit that app (Cmd+Q) and start Cowriter again.\n"
+        fail(
+            "Cowriter needs Input Monitoring to see when you press Tab.",
+            "System Settings > Privacy & Security > Input Monitoring: turn on Cowriter \
+             (or Terminal if you started it from there), then start Cowriter again.",
         );
-        std::process::exit(1);
     }
     unsafe {
         core_foundation_sys::mach_port::CFMachPortInvalidate(tap);
@@ -100,12 +101,7 @@ pub fn run(engine: Engine) {
         )
     };
     if tap.is_null() {
-        unsafe { CGRequestListenEventAccess() };
-        eprintln!(
-            "\nCowriter could not watch the keyboard. Open System Settings > Privacy & Security >\n\
-             Input Monitoring (and Accessibility), turn on the app you ran Cowriter from, then start it again.\n"
-        );
-        std::process::exit(1);
+        fail("Cowriter could not watch the keyboard.", "Check Input Monitoring for Cowriter in System Settings > Privacy & Security, then start it again.");
     }
 
     STATE.with(|s| {
@@ -133,7 +129,10 @@ pub fn run(engine: Engine) {
         CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
     }
 
-    log::info!("Cowriter is running. Type in any app; press Tab to accept a word, Shift+Tab for all, Esc to dismiss. Ctrl+C here to quit.");
+    // The menu-bar icon; kept alive for the life of the app.
+    let _status_item = ui::status_item(mtm);
+
+    log::info!("Cowriter is running. Type in any app; press Tab to accept a word, Shift+Tab for all, Esc to dismiss. Quit from the menu-bar icon or Ctrl+C here.");
     app.run();
 }
 

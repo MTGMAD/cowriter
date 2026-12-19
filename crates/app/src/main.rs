@@ -5,14 +5,10 @@ mod engine;
 mod macos;
 
 fn main() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("cowriter=info"))
-        .init();
+    init_logging();
     let config = match cowriter_core::Config::load_or_create() {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("Could not read the config file: {e}");
-            std::process::exit(1);
-        }
+        Err(e) => fatal("Could not read the Cowriter settings file.", &e),
     };
     if let Some(path) = cowriter_core::Config::path() {
         log::info!("config: {}", path.display());
@@ -22,8 +18,7 @@ fn main() {
 
     if config.backend.kind == cowriter_core::BackendKind::BuiltIn {
         if let Err(e) = ensure_model(&config.backend.built_in_model) {
-            eprintln!("Could not get the model: {e}");
-            std::process::exit(1);
+            fatal("Cowriter could not download its model.", &e);
         }
     } else {
         log::info!(
@@ -36,10 +31,7 @@ fn main() {
 
     let engine = match engine::Engine::new(config) {
         Ok(e) => e,
-        Err(e) => {
-            eprintln!("Could not start the model: {e}");
-            std::process::exit(1);
-        }
+        Err(e) => fatal("Cowriter could not start its model.", &e),
     };
 
     #[cfg(target_os = "macos")]
@@ -50,6 +42,44 @@ fn main() {
         drop(engine);
         eprintln!("Cowriter runs on macOS for now. Windows and Linux support is in progress.");
         std::process::exit(2);
+    }
+}
+
+/// Logs to the terminal, or to a file when started as an app
+/// (`~/Library/Logs/Cowriter/cowriter.log` on macOS).
+fn init_logging() {
+    use std::io::IsTerminal;
+    let mut builder = env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("cowriter=info,cowriter_llm=info"),
+    );
+    if !std::io::stderr().is_terminal() {
+        let dir = if cfg!(target_os = "macos") {
+            dirs::home_dir().map(|h| h.join("Library/Logs/Cowriter"))
+        } else {
+            dirs::data_local_dir().map(|d| d.join("cowriter/logs"))
+        };
+        if let Some(dir) = dir {
+            let _ = std::fs::create_dir_all(&dir);
+            if let Ok(file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("cowriter.log"))
+            {
+                builder.target(env_logger::Target::Pipe(Box::new(file)));
+            }
+        }
+    }
+    builder.init();
+}
+
+/// Shows a fatal error (a dialog when running as a Mac app) and exits.
+fn fatal(title: &str, message: &str) -> ! {
+    #[cfg(target_os = "macos")]
+    macos::fail(title, message);
+    #[cfg(not(target_os = "macos"))]
+    {
+        eprintln!("{title} {message}");
+        std::process::exit(1);
     }
 }
 

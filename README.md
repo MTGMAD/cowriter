@@ -38,14 +38,27 @@ git clone https://github.com/MTGMAD/cowriter && cd cowriter
 cargo run --release
 ```
 
-Cowriter needs two permissions for the app you start it from (for example Terminal):
+### As a Mac app (recommended)
 
-- **macOS 27.3 and later:** System Settings > Privacy & Security > **System & App Protection Override**, click **+** and add Terminal.
+```sh
+./scripts/make-mac-app.sh
+open ~/Applications/Cowriter.app
+```
+
+Cowriter then lives in the menu bar (a text-cursor icon, with Quit). Grant the
+permissions below to **Cowriter** itself, so Terminal keeps no extra access.
+Logs go to `~/Library/Logs/Cowriter/cowriter.log`.
+
+### Permissions
+
+Cowriter needs two permissions, for Cowriter.app (or for Terminal if you use `cargo run`):
+
+- **macOS 27.3 and later:** System Settings > Privacy & Security > **System & App Protection Override**, click **+** and add Cowriter.
   (The Accessibility page there is now only for screen readers.)
-- **Older macOS:** System Settings > Privacy & Security > **Accessibility**, turn on Terminal.
-- **Input Monitoring:** System Settings > Privacy & Security > Input Monitoring, turn on Terminal if it is listed.
+- **Older macOS:** System Settings > Privacy & Security > **Accessibility**, turn on Cowriter.
+- **Input Monitoring:** System Settings > Privacy & Security > Input Monitoring, turn on Cowriter if it is listed.
 
-Then quit Terminal (Cmd+Q), reopen it and run Cowriter again.
+Then open Cowriter again.
 
 Use `RUST_LOG=cowriter=debug,cowriter_llm=debug cargo run --release` to see each request and reply.
 
