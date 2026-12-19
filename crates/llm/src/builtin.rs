@@ -25,7 +25,7 @@ const N_CTX: u32 = 2048;
 /// Longest prompt kept, in tokens; older text is dropped from the front.
 const MAX_PROMPT_TOKENS: usize = 1536;
 
-type Job = (String, u32, Sender<Result<String, String>>);
+type Job = (String, u32, usize, Sender<Result<String, String>>);
 
 pub struct BuiltIn {
     jobs: Mutex<Sender<Job>>,
@@ -84,9 +84,9 @@ impl BuiltIn {
                     ctx,
                     cached: Vec::new(),
                 };
-                while let Ok((prompt, max_tokens, reply)) = job_rx.recv() {
+                while let Ok((prompt, max_tokens, max_words, reply)) = job_rx.recv() {
                     let t = Instant::now();
-                    let result = worker.complete(&prompt, max_tokens);
+                    let result = worker.complete(&prompt, max_tokens, max_words);
                     log::debug!("generated in {:?}", t.elapsed());
                     let _ = reply.send(result);
                 }
@@ -105,7 +105,7 @@ impl Completer for BuiltIn {
     fn complete(&self, req: &CompletionRequest) -> Result<String, String> {
         // A base model continues best from the last real character, so drop
         // trailing spaces; the reply then starts with the space itself.
-        let prompt = req.context.trim_end().to_string();
+        let prompt = req.full_text.trim_end().to_string();
         if prompt.is_empty() {
             return Ok(String::new());
         }
@@ -113,11 +113,25 @@ impl Completer for BuiltIn {
         self.jobs
             .lock()
             .map_err(|_| "model lock poisoned".to_string())?
-            .send((prompt, req.max_tokens, tx))
+            .send((prompt, req.max_tokens, req.max_words, tx))
             .map_err(|_| "the model thread stopped".to_string())?;
         rx.recv()
             .map_err(|_| "the model thread stopped".to_string())?
     }
+
+    fn raw_continuation(&self) -> bool {
+        true
+    }
+}
+
+/// True once `text` holds more than `max_words` words or ends a sentence,
+/// so generation can stop as soon as nothing more would be shown.
+fn enough(text: &str, max_words: usize) -> bool {
+    let words = text.split_whitespace().count();
+    let ended =
+        text.trim_end().ends_with(['.', '!', '?']) && text.chars().any(char::is_alphanumeric);
+    // The last word may still be growing, so wait for the one after it to start.
+    words > max_words || ended
 }
 
 struct Worker<'m> {
@@ -128,7 +142,12 @@ struct Worker<'m> {
 }
 
 impl Worker<'_> {
-    fn complete(&mut self, prompt: &str, max_tokens: u32) -> Result<String, String> {
+    fn complete(
+        &mut self,
+        prompt: &str,
+        max_tokens: u32,
+        max_words: usize,
+    ) -> Result<String, String> {
         let vocab = self.model.vocab();
         let mut tokens = vocab.tokenize(prompt.as_bytes(), true, false);
         if tokens.len() > MAX_PROMPT_TOKENS {
@@ -179,6 +198,9 @@ impl Worker<'_> {
                 break;
             }
             out_bytes.extend_from_slice(&piece);
+            if enough(&String::from_utf8_lossy(&out_bytes), max_words) {
+                break;
+            }
             batch.clear();
             batch
                 .add(tok, pos, &[0], true)

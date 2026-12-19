@@ -16,6 +16,10 @@ pub struct CompletionRequest {
     /// A word the caret sits at the end of, which the reply must start with.
     /// Empty when the text ends in whitespace or punctuation.
     pub partial: String,
+    /// Everything before the caret (within `context_chars`), partial word included.
+    /// Base models continue this directly.
+    pub full_text: String,
+    pub max_words: usize,
     pub max_tokens: u32,
 }
 
@@ -63,6 +67,8 @@ pub fn build(
         prompt,
         context,
         partial: partial.to_string(),
+        full_text: format!("{stable}{partial}"),
+        max_words,
         // Roughly 1.5 tokens per word, plus slack for a partial word.
         max_tokens: (max_words as u32 * 2).max(8) + 4,
     }

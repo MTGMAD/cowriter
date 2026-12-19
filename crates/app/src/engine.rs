@@ -5,7 +5,7 @@
 // Only the macOS layer drives the engine so far.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-use cowriter_core::{clean_completion, prompt, Config, Suggestion};
+use cowriter_core::{clean_completion, clean_continuation, prompt, Config, Suggestion};
 use cowriter_llm::Completer;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -85,6 +85,8 @@ pub struct Engine {
     replies: Receiver<(u64, prompt::CompletionRequest, Result<String, String>)>,
     /// When we typed text ourselves; our own keystrokes must not reset things.
     paused_until: Option<Instant>,
+    /// The backend is a base model that continues `full_text` directly.
+    raw_continuation: bool,
 }
 
 impl Engine {
@@ -94,6 +96,7 @@ impl Engine {
     }
 
     pub fn with_completer(config: Config, completer: Box<dyn Completer>) -> Self {
+        let raw_continuation = completer.raw_continuation();
         let (req_tx, req_rx) = mpsc::channel::<(u64, prompt::CompletionRequest)>();
         let (rep_tx, rep_rx) = mpsc::channel();
         std::thread::Builder::new()
@@ -123,6 +126,7 @@ impl Engine {
             requests: req_tx,
             replies: rep_rx,
             paused_until: None,
+            raw_continuation,
         }
     }
 
@@ -285,8 +289,12 @@ impl Engine {
                 return;
             }
         };
-        let Some(text) = clean_completion(&req.context, &req.partial, &raw, self.config.max_words)
-        else {
+        let cleaned = if self.raw_continuation {
+            clean_continuation(&req.full_text, &raw, self.config.max_words)
+        } else {
+            clean_completion(&req.context, &req.partial, &raw, self.config.max_words)
+        };
+        let Some(text) = cleaned else {
             log::debug!("discarded reply {raw:?}");
             return;
         };

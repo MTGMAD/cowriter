@@ -51,6 +51,22 @@ pub fn clean_completion(
     Some(text.to_string())
 }
 
+/// Cleans a reply from a base model that was given `full_text` as is and continued it.
+/// A reply that starts with a letter finishes the word at the caret; one that starts
+/// with a space begins a new word.
+pub fn clean_continuation(full_text: &str, raw: &str, max_words: usize) -> Option<String> {
+    let mut text = raw.split(['\n', '\r']).next().unwrap_or("").to_string();
+    if full_text.ends_with(char::is_whitespace) || full_text.is_empty() {
+        text = text.trim_start().to_string();
+    }
+    let text = limit_words(&text, max_words);
+    let text = text.trim_end();
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(text.to_string())
+}
+
 fn strip_think(raw: &str) -> String {
     let mut out = raw.to_string();
     while let (Some(a), Some(b)) = (out.find("<think>"), out.find("</think>")) {
@@ -263,6 +279,23 @@ mod tests {
         assert!(!s.on_typed("x"));
         assert_eq!(s.accept_all().as_deref(), Some(" help"));
         assert!(s.is_empty());
+    }
+
+    #[test]
+    fn base_model_continuation() {
+        assert_eq!(
+            clean_continuation("next Tues", "day at 3pm. Then", 8).as_deref(),
+            Some("day at 3pm.")
+        );
+        assert_eq!(
+            clean_continuation("Thanks for", " your help\nmore", 8).as_deref(),
+            Some(" your help")
+        );
+        assert_eq!(
+            clean_continuation("Thanks for ", " your help", 8).as_deref(),
+            Some("your help")
+        );
+        assert_eq!(clean_continuation("Hi", "\n\nDear", 8), None);
     }
 
     #[test]

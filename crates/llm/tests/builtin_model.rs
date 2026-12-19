@@ -1,7 +1,7 @@
 //! Downloads the light built-in model and runs real completions through it.
 //! Slow and needs the network, so it only runs with `cargo test -- --ignored`.
 
-use cowriter_core::{clean_completion, prompt, BackendConfig, BackendKind};
+use cowriter_core::{clean_continuation, prompt, BackendConfig, BackendKind};
 
 #[test]
 #[ignore]
@@ -9,14 +9,25 @@ fn light_model_downloads_and_completes() {
     let path = cowriter_llm::models::ensure("light", |_, _| {}).expect("download");
     assert!(path.is_file());
 
-    let cfg = BackendConfig { kind: BackendKind::BuiltIn, built_in_model: "light".into(), ..Default::default() };
+    let cfg = BackendConfig {
+        kind: BackendKind::BuiltIn,
+        built_in_model: "light".into(),
+        ..Default::default()
+    };
     let completer = cowriter_llm::from_config(&cfg).expect("load model");
 
-    for text in ["Thank you so much for your ", "The meeting has been moved to next Tues", "I will send you the rep"] {
+    assert!(completer.raw_continuation());
+    for text in [
+        "Thank you so much for your ",
+        "The meeting has been moved to next Tues",
+        "I will send you the rep",
+    ] {
         let req = prompt::build(text, 1500, 8, None);
+        let t = std::time::Instant::now();
         let raw = completer.complete(&req).expect("complete");
-        let cleaned = clean_completion(&req.context, &req.partial, &raw, 8);
-        println!("{text:?} -> raw {raw:?} -> shown {cleaned:?}");
+        let took = t.elapsed();
+        let cleaned = clean_continuation(&req.full_text, &raw, 8);
+        println!("{text:?} -> raw {raw:?} -> shown {cleaned:?} in {took:?}");
         assert!(!raw.trim().is_empty(), "empty reply for {text:?}");
     }
 
