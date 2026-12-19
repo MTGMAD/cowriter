@@ -26,11 +26,14 @@ No account, no subscription, no daily limit, and your text never leaves your com
 
 ## Try it on macOS
 
-You need Rust (`curl https://sh.rustup.rs -sSf | sh`) and a local model server.
-The default is [Ollama](https://ollama.com):
+Cowriter is self-contained: the language model runs inside the app (llama.cpp on
+the Apple Silicon GPU), so there is nothing else to install. On first run it
+downloads its model once (1.1 GB, Qwen3 1.7B Base, Apache-2.0) and checks it.
+
+To build it you need Rust (`curl https://sh.rustup.rs -sSf | sh`) and CMake
+(`brew install cmake`):
 
 ```sh
-ollama pull gemma3:1b
 git clone https://github.com/MTGMAD/cowriter && cd cowriter
 cargo run --release
 ```
@@ -39,22 +42,23 @@ The first run asks for **Accessibility** access, and macOS may also ask for
 **Input Monitoring**. Grant both to the app you started Cowriter from (for example
 Terminal or iTerm) in System Settings > Privacy & Security, then run it again.
 
-Use `RUST_LOG=cowriter=debug cargo run --release` to see each request and reply.
+Use `RUST_LOG=cowriter=debug,cowriter_llm=debug cargo run --release` to see each request and reply.
 
 ## Settings
 
 The first run writes a config file to
 `~/Library/Application Support/cowriter/config.toml` (macOS),
 `%APPDATA%\cowriter\config.toml` (Windows) or `~/.config/cowriter/config.toml` (Linux).
-See [config.example.toml](config.example.toml) for every option, including how to use
-LM Studio or llama.cpp's `llama-server` instead of Ollama, and per-app on/off rules.
+See [config.example.toml](config.example.toml) for every option: the lighter
+built-in model (640 MB, for older Macs or battery), per-app on/off rules, and,
+if you want, using a model server you already run (Ollama, LM Studio) instead.
 
 Code editors and terminals are off by default; password managers are always off.
 
 ## Roadmap
 
 - [x] macOS prototype: suggestions, Tab / Shift+Tab / Esc, per-app rules, password-field skip
-- [ ] Built-in model (llama.cpp), so nothing else needs installing
+- [x] Built-in model (llama.cpp), so nothing else needs installing
 - [ ] Settings window and menu-bar icon (Tauri)
 - [ ] Windows (UI Automation, keyboard hook, overlay)
 - [ ] Linux (AT-SPI; X11 first, then an IBus engine for Wayland)
@@ -67,7 +71,7 @@ Code editors and terminals are off by default; password managers are always off.
 | Path | What |
 | --- | --- |
 | `crates/core` | Config, prompt building, cleaning model replies, suggestion state |
-| `crates/llm` | Model backends (Ollama, OpenAI-compatible servers) |
+| `crates/llm` | Built-in model (llama.cpp) and its download; optional Ollama / OpenAI-compatible servers |
 | `crates/app` | The `cowriter` binary: engine plus one OS layer per platform |
 
 ## License

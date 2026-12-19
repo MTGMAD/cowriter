@@ -19,7 +19,6 @@ use core_foundation_sys::runloop::{
     kCFRunLoopCommonModes, CFRunLoopAddSource, CFRunLoopAddTimer, CFRunLoopGetMain,
     CFRunLoopTimerCreate, CFRunLoopTimerRef,
 };
-use cowriter_core::Config;
 use ffi::*;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
@@ -40,7 +39,7 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-pub fn run(config: Config) {
+pub fn run(engine: Engine) {
     let mtm = MainThreadMarker::new().expect("Cowriter must start on the main thread");
 
     if !accessibility_trusted(true) {
@@ -81,7 +80,7 @@ pub fn run(config: Config) {
 
     STATE.with(|s| {
         *s.borrow_mut() = Some(State {
-            engine: Engine::new(config),
+            engine,
             platform: MacPlatform::new(mtm),
             tap,
         });

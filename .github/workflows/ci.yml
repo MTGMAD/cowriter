@@ -29,3 +29,16 @@ jobs:
         with:
           name: cowriter-macos-arm64
           path: target/release/cowriter
+
+  model:
+    name: Built-in model smoke test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Application Support/cowriter/models
+          key: cowriter-models-light-v1
+      - run: cargo test --release -p cowriter-llm --test builtin_model -- --ignored --nocapture

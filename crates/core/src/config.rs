@@ -39,16 +39,24 @@ impl Default for Config {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackendKind {
-    /// A local Ollama server (`ollama serve`).
+    /// The model runs inside Cowriter (llama.cpp). Nothing else to install.
+    BuiltIn,
+    /// Optional: a local Ollama server (`ollama serve`).
     Ollama,
-    /// Any OpenAI-compatible chat endpoint, such as LM Studio or llama.cpp's `llama-server`.
+    /// Optional: any OpenAI-compatible chat endpoint, such as LM Studio or llama.cpp's `llama-server`.
     OpenAi,
 }
+
+/// Which built-in model to use: `"standard"`, `"light"`, or a path to any `.gguf` file.
+pub const DEFAULT_BUILT_IN_MODEL: &str = "standard";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackendConfig {
     pub kind: BackendKind,
+    /// For `built_in`: `"standard"`, `"light"` or a path to a `.gguf` file.
+    pub built_in_model: String,
+    /// For `ollama` and `open_ai`: the server address and model name.
     pub url: String,
     pub model: String,
     /// Only needed for remote OpenAI-compatible endpoints.
@@ -59,7 +67,8 @@ pub struct BackendConfig {
 impl Default for BackendConfig {
     fn default() -> Self {
         Self {
-            kind: BackendKind::Ollama,
+            kind: BackendKind::BuiltIn,
+            built_in_model: DEFAULT_BUILT_IN_MODEL.into(),
             url: "http://127.0.0.1:11434".into(),
             model: "gemma3:1b".into(),
             api_key: None,
@@ -142,7 +151,19 @@ impl Config {
             return Ok(Self::default());
         };
         match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(text) => {
+                let mut cfg: Self =
+                    toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+                // Files written by the first prototype defaulted to Ollama; move them to the built-in model.
+                if !text.contains("built_in_model")
+                    && cfg.backend.kind == BackendKind::Ollama
+                    && cfg.backend.model == "gemma3:1b"
+                {
+                    cfg.backend.kind = BackendKind::BuiltIn;
+                    let _ = std::fs::write(&path, toml::to_string_pretty(&cfg).unwrap_or_default());
+                }
+                Ok(cfg)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let cfg = Self::default();
                 if let Some(dir) = path.parent() {
@@ -178,7 +199,8 @@ mod tests {
     fn config_round_trips() {
         let text = toml::to_string_pretty(&Config::default()).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
-        assert_eq!(back.backend.model, "gemma3:1b");
+        assert_eq!(back.backend.kind, BackendKind::BuiltIn);
+        assert_eq!(back.backend.built_in_model, "standard");
         let partial: Config = toml::from_str("max_words = 3\n[backend]\nmodel = \"x\"").unwrap();
         assert_eq!(partial.max_words, 3);
         assert_eq!(partial.backend.url, "http://127.0.0.1:11434");

@@ -17,20 +17,62 @@ fn main() {
     if let Some(path) = cowriter_core::Config::path() {
         log::info!("config: {}", path.display());
     }
-    log::info!(
-        "model: {:?} {} at {}",
-        config.backend.kind,
-        config.backend.model,
-        config.backend.url
-    );
+    if config.backend.kind == cowriter_core::BackendKind::BuiltIn {
+        if let Err(e) = ensure_model(&config.backend.built_in_model) {
+            eprintln!("Could not get the model: {e}");
+            std::process::exit(1);
+        }
+    } else {
+        log::info!(
+            "model: {:?} {} at {}",
+            config.backend.kind,
+            config.backend.model,
+            config.backend.url
+        );
+    }
+
+    let engine = match engine::Engine::new(config) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("Could not start the model: {e}");
+            std::process::exit(1);
+        }
+    };
 
     #[cfg(target_os = "macos")]
-    macos::run(config);
+    macos::run(engine);
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = engine::Engine::new(config);
+        drop(engine);
         eprintln!("Cowriter runs on macOS for now. Windows and Linux support is in progress.");
         std::process::exit(2);
     }
+}
+
+/// Downloads the built-in model on first run, showing progress in the terminal.
+fn ensure_model(name: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut announced = false;
+    let path = cowriter_llm::models::ensure(name, |done, total| {
+        if !announced {
+            println!(
+                "Downloading the Cowriter model ({:.1} GB, one time only)...",
+                total as f64 / 1e9
+            );
+            announced = true;
+        }
+        let pct = if total > 0 { done * 100 / total } else { 0 };
+        print!(
+            "\r  {pct:>3}%  {:.0} / {:.0} MB",
+            done as f64 / 1e6,
+            total as f64 / 1e6
+        );
+        let _ = std::io::stdout().flush();
+    })?;
+    if announced {
+        println!();
+    }
+    log::info!("model: {}", path.display());
+    Ok(())
 }

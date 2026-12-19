@@ -1,0 +1,206 @@
+//! The built-in backend: llama.cpp running inside Cowriter, on the GPU where
+//! there is one (Metal on Apple Silicon).
+//!
+//! The model is a base model, so the prompt is simply the user's text and the
+//! model continues it. The KV cache is kept between requests: while the user
+//! types, only the new tokens at the end are processed.
+
+use crate::Completer;
+use cowriter_core::prompt::CompletionRequest;
+use llama_cpp_2::context::params::LlamaContextParams;
+use llama_cpp_2::context::LlamaContext;
+use llama_cpp_2::llama_backend::LlamaBackend;
+use llama_cpp_2::llama_batch::LlamaBatch;
+use llama_cpp_2::model::params::LlamaModelParams;
+use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::LlamaToken;
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::sync::mpsc::{self, Sender};
+use std::sync::Mutex;
+use std::time::Instant;
+
+const N_CTX: u32 = 2048;
+/// Longest prompt kept, in tokens; older text is dropped from the front.
+const MAX_PROMPT_TOKENS: usize = 1536;
+
+type Job = (String, u32, Sender<Result<String, String>>);
+
+pub struct BuiltIn {
+    jobs: Mutex<Sender<Job>>,
+}
+
+impl BuiltIn {
+    /// Loads the model on its own thread. Returns once it is ready, or failed to load.
+    pub fn start(model_path: &Path) -> Result<Self, String> {
+        let (job_tx, job_rx) = mpsc::channel::<Job>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let path = model_path.to_path_buf();
+        std::thread::Builder::new()
+            .name("cowriter-llama".into())
+            .spawn(move || {
+                let started = Instant::now();
+                let mut backend = match LlamaBackend::init() {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(format!("llama.cpp: {e}")));
+                        return;
+                    }
+                };
+                if !log::log_enabled!(log::Level::Debug) {
+                    backend.void_logs();
+                }
+                let params = LlamaModelParams::default().with_n_gpu_layers(999);
+                let model = match LlamaModel::load_from_file(&backend, &path, &params) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let _ =
+                            ready_tx.send(Err(format!("could not load {}: {e}", path.display())));
+                        return;
+                    }
+                };
+                let threads = std::thread::available_parallelism()
+                    .map(|n| n.get() as i32)
+                    .unwrap_or(4)
+                    .min(8);
+                let ctx_params = LlamaContextParams::default()
+                    .with_n_ctx(NonZeroU32::new(N_CTX))
+                    .with_n_batch(N_CTX)
+                    .with_n_threads(threads)
+                    .with_n_threads_batch(threads);
+                let ctx = match model.new_context(&backend, ctx_params) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(format!("llama.cpp context: {e}")));
+                        return;
+                    }
+                };
+                log::info!("model loaded in {:.1}s", started.elapsed().as_secs_f32());
+                let _ = ready_tx.send(Ok(()));
+
+                let mut worker = Worker {
+                    model: &model,
+                    ctx,
+                    cached: Vec::new(),
+                };
+                while let Ok((prompt, max_tokens, reply)) = job_rx.recv() {
+                    let t = Instant::now();
+                    let result = worker.complete(&prompt, max_tokens);
+                    log::debug!("generated in {:?}", t.elapsed());
+                    let _ = reply.send(result);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        ready_rx
+            .recv()
+            .map_err(|_| "the model thread stopped".to_string())??;
+        Ok(Self {
+            jobs: Mutex::new(job_tx),
+        })
+    }
+}
+
+impl Completer for BuiltIn {
+    fn complete(&self, req: &CompletionRequest) -> Result<String, String> {
+        // A base model continues best from the last real character, so drop
+        // trailing spaces; the reply then starts with the space itself.
+        let prompt = req.context.trim_end().to_string();
+        if prompt.is_empty() {
+            return Ok(String::new());
+        }
+        let (tx, rx) = mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "model lock poisoned".to_string())?
+            .send((prompt, req.max_tokens, tx))
+            .map_err(|_| "the model thread stopped".to_string())?;
+        rx.recv()
+            .map_err(|_| "the model thread stopped".to_string())?
+    }
+}
+
+struct Worker<'m> {
+    model: &'m LlamaModel,
+    ctx: LlamaContext<'m>,
+    /// Prompt tokens currently in the KV cache.
+    cached: Vec<LlamaToken>,
+}
+
+impl Worker<'_> {
+    fn complete(&mut self, prompt: &str, max_tokens: u32) -> Result<String, String> {
+        let vocab = self.model.vocab();
+        let mut tokens = vocab.tokenize(prompt.as_bytes(), true, false);
+        if tokens.len() > MAX_PROMPT_TOKENS {
+            tokens.drain(..tokens.len() - MAX_PROMPT_TOKENS);
+        }
+        if tokens.is_empty() {
+            return Ok(String::new());
+        }
+
+        // Reuse the cached prefix; always re-run at least the last token to get its logits.
+        let common = self
+            .cached
+            .iter()
+            .zip(&tokens)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let keep = common.min(tokens.len() - 1);
+        self.ctx
+            .clear_kv_cache_seq(Some(0), Some(keep as u32), None)
+            .map_err(|e| format!("kv cache: {e}"))?;
+        self.cached.truncate(keep);
+
+        let mut batch = LlamaBatch::new(N_CTX as usize, 1);
+        let last = tokens.len() - 1;
+        for (i, tok) in tokens.iter().enumerate().skip(keep) {
+            batch
+                .add(*tok, i as i32, &[0], i == last)
+                .map_err(|e| format!("batch: {e}"))?;
+        }
+        if let Err(e) = self.ctx.decode(&mut batch) {
+            self.reset();
+            return Err(format!("decode: {e}"));
+        }
+        self.cached = tokens.clone();
+
+        let mut sampler = LlamaSampler::greedy();
+        let mut out_bytes: Vec<u8> = Vec::new();
+        let mut pos = tokens.len() as i32;
+        let mut logits_idx = batch.n_tokens() - 1;
+        for _ in 0..max_tokens {
+            let tok = sampler.sample(&self.ctx, logits_idx);
+            if vocab.is_eog(tok) {
+                break;
+            }
+            let piece = vocab.token_to_piece(tok, false, None);
+            if piece.contains(&b'\n') {
+                // Keep anything before the newline, then stop.
+                out_bytes.extend(piece.split(|b| *b == b'\n').next().unwrap_or(&[]));
+                break;
+            }
+            out_bytes.extend_from_slice(&piece);
+            batch.clear();
+            batch
+                .add(tok, pos, &[0], true)
+                .map_err(|e| format!("batch: {e}"))?;
+            pos += 1;
+            if let Err(e) = self.ctx.decode(&mut batch) {
+                self.reset();
+                return Err(format!("decode: {e}"));
+            }
+            logits_idx = batch.n_tokens() - 1;
+        }
+
+        // Drop the generated tokens so the cache holds only the prompt.
+        let _ = self
+            .ctx
+            .clear_kv_cache_seq(Some(0), Some(tokens.len() as u32), None);
+        Ok(String::from_utf8_lossy(&out_bytes).into_owned())
+    }
+
+    fn reset(&mut self) {
+        self.ctx.clear_kv_cache();
+        self.cached.clear();
+    }
+}

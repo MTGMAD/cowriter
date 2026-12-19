@@ -88,9 +88,9 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(config: Config) -> Self {
-        let completer = cowriter_llm::from_config(&config.backend);
-        Self::with_completer(config, completer)
+    pub fn new(config: Config) -> Result<Self, String> {
+        let completer = cowriter_llm::from_config(&config.backend)?;
+        Ok(Self::with_completer(config, completer))
     }
 
     pub fn with_completer(config: Config, completer: Box<dyn Completer>) -> Self {

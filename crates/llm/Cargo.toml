@@ -9,5 +9,15 @@ license.workspace = true
 cowriter-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
-# Plain HTTP only for now: the prototype talks to a local model server.
-ureq = { version = "2", default-features = false, features = ["json"] }
+log.workspace = true
+ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
+dirs = "6"
+llama-cpp-2 = { version = "0.1.161", default-features = false }
+
+# Apple Silicon: run the model on the GPU.
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }

@@ -7,20 +7,22 @@ min_context_chars = 3    # don't suggest in nearly empty fields
 context_chars = 1500     # how much text before the caret the model sees
 
 [backend]
-# "ollama" (default) or "open_ai" for any OpenAI-compatible server.
-kind = "ollama"
-url = "http://127.0.0.1:11434"
-model = "gemma3:1b"
-timeout_ms = 4000
+# "built_in" (default): the model runs inside Cowriter. Nothing else to install.
+kind = "built_in"
+# "standard" (Qwen3 1.7B, 1.1 GB), "light" (Qwen3 0.6B, 640 MB), or a path to any .gguf file.
+built_in_model = "standard"
 
-# LM Studio:
+# Optional: use a model server you already run instead.
+# Ollama:
+# kind = "ollama"
+# url = "http://127.0.0.1:11434"
+# model = "gemma3:1b"
+#
+# LM Studio, or llama.cpp's llama-server:
 # kind = "open_ai"
 # url = "http://127.0.0.1:1234"
 # model = "your-loaded-model-id"
-#
-# llama.cpp:  llama-server -m model.gguf --port 8080
-# kind = "open_ai"
-# url = "http://127.0.0.1:8080"
+timeout_ms = 4000
 
 [apps]
 # Matched against the macOS bundle id (or the Windows/Linux executable name).
