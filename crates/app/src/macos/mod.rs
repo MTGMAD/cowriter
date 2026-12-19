@@ -44,9 +44,11 @@ thread_local! {
 pub fn check_permissions() {
     if !accessibility_trusted(true) {
         eprintln!(
-            "\nCowriter needs Accessibility access to read the text you type.\n\
-             Open System Settings > Privacy & Security > Accessibility, turn on the app you ran\n\
-             Cowriter from (for example Terminal), then quit that app (Cmd+Q) and start Cowriter again.\n"
+            "\nCowriter needs permission to read the text you type.\n\
+             macOS 27.3 and later: System Settings > Privacy & Security > System & App Protection Override,\n\
+             click +, and add the app you ran Cowriter from (for example Terminal).\n\
+             Older macOS: System Settings > Privacy & Security > Accessibility, and turn that app on.\n\
+             Then quit that app (Cmd+Q) and start Cowriter again.\n"
         );
         std::process::exit(1);
     }

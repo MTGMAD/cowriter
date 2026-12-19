@@ -38,9 +38,14 @@ git clone https://github.com/MTGMAD/cowriter && cd cowriter
 cargo run --release
 ```
 
-The first run asks for **Accessibility** access, and macOS may also ask for
-**Input Monitoring**. Grant both to the app you started Cowriter from (for example
-Terminal or iTerm) in System Settings > Privacy & Security, then run it again.
+Cowriter needs two permissions for the app you start it from (for example Terminal):
+
+- **macOS 27.3 and later:** System Settings > Privacy & Security > **System & App Protection Override**, click **+** and add Terminal.
+  (The Accessibility page there is now only for screen readers.)
+- **Older macOS:** System Settings > Privacy & Security > **Accessibility**, turn on Terminal.
+- **Input Monitoring:** System Settings > Privacy & Security > Input Monitoring, turn on Terminal if it is listed.
+
+Then quit Terminal (Cmd+Q), reopen it and run Cowriter again.
 
 Use `RUST_LOG=cowriter=debug,cowriter_llm=debug cargo run --release` to see each request and reply.
 
