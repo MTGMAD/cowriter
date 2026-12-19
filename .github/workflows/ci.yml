@@ -24,11 +24,14 @@ jobs:
       - name: Build release binary
         if: matrix.os == 'macos-latest'
         run: cargo build --release -p cowriter
+      - name: Build Cowriter.app
+        if: matrix.os == 'macos-latest'
+        run: ./scripts/make-mac-app.sh && codesign --verify --verbose target/Cowriter.app
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'macos-latest'
         with:
           name: cowriter-macos-arm64
-          path: target/release/cowriter
+          path: target/Cowriter.app
 
   model:
     name: Built-in model smoke test
