@@ -41,16 +41,18 @@ impl BuiltIn {
             .name("cowriter-llama".into())
             .spawn(move || {
                 let started = Instant::now();
-                let mut backend = match LlamaBackend::init() {
+                // Silence llama.cpp and ggml (Metal) logs unless debugging.
+                llama_cpp_2::send_logs_to_tracing(
+                    llama_cpp_2::LogOptions::default()
+                        .with_logs_enabled(log::log_enabled!(log::Level::Debug)),
+                );
+                let backend = match LlamaBackend::init() {
                     Ok(b) => b,
                     Err(e) => {
                         let _ = ready_tx.send(Err(format!("llama.cpp: {e}")));
                         return;
                     }
                 };
-                if !log::log_enabled!(log::Level::Debug) {
-                    backend.void_logs();
-                }
                 let params = LlamaModelParams::default().with_n_gpu_layers(999);
                 let model = match LlamaModel::load_from_file(&backend, &path, &params) {
                     Ok(m) => m,

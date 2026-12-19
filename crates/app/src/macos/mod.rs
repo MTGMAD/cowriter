@@ -39,17 +39,45 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-pub fn run(engine: Engine) {
-    let mtm = MainThreadMarker::new().expect("Cowriter must start on the main thread");
-
+/// Checks the permissions Cowriter needs, before the model is loaded, and exits
+/// with instructions if one is missing.
+pub fn check_permissions() {
     if !accessibility_trusted(true) {
         eprintln!(
             "\nCowriter needs Accessibility access to read the text you type.\n\
              Open System Settings > Privacy & Security > Accessibility, turn on the app you ran\n\
-             Cowriter from (for example Terminal), then start Cowriter again.\n"
+             Cowriter from (for example Terminal), then quit that app (Cmd+Q) and start Cowriter again.\n"
         );
         std::process::exit(1);
     }
+    // Creating a tap is the only reliable test for Input Monitoring.
+    let tap = unsafe {
+        CGEventTapCreate(
+            kCGSessionEventTap,
+            kCGHeadInsertEventTap,
+            kCGEventTapOptionDefault,
+            1 << kCGEventKeyDown,
+            tap_callback,
+            std::ptr::null_mut(),
+        )
+    };
+    if tap.is_null() {
+        unsafe { CGRequestListenEventAccess() };
+        eprintln!(
+            "\nCowriter needs Input Monitoring access to see when you press Tab.\n\
+             Open System Settings > Privacy & Security > Input Monitoring, turn on the app you ran\n\
+             Cowriter from (for example Terminal), then quit that app (Cmd+Q) and start Cowriter again.\n"
+        );
+        std::process::exit(1);
+    }
+    unsafe {
+        core_foundation_sys::mach_port::CFMachPortInvalidate(tap);
+        core_foundation_sys::base::CFRelease(tap as *const c_void);
+    }
+}
+
+pub fn run(engine: Engine) {
+    let mtm = MainThreadMarker::new().expect("Cowriter must start on the main thread");
 
     let app = NSApplication::sharedApplication(mtm);
     // No Dock icon and no menu bar takeover.

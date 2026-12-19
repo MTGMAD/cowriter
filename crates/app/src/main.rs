@@ -17,6 +17,9 @@ fn main() {
     if let Some(path) = cowriter_core::Config::path() {
         log::info!("config: {}", path.display());
     }
+    #[cfg(target_os = "macos")]
+    macos::check_permissions();
+
     if config.backend.kind == cowriter_core::BackendKind::BuiltIn {
         if let Err(e) = ensure_model(&config.backend.built_in_model) {
             eprintln!("Could not get the model: {e}");
