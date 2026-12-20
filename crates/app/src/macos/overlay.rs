@@ -56,10 +56,17 @@ impl Overlay {
     }
 
     /// Shows `text` starting at the caret. `caret` is in top-left-origin screen points.
-    pub fn show(&mut self, text: &str, caret: Rect) {
-        let font_size = (caret.h * 0.78).clamp(10.0, 40.0);
-        self.label
-            .setFont(Some(&NSFont::systemFontOfSize(font_size)));
+    pub fn show(&mut self, text: &str, caret: Rect, font: Option<&FontHint>) {
+        // Match the field's own font where the app reports it.
+        let size = font
+            .map(|f| f.size)
+            .unwrap_or(caret.h * 0.78)
+            .clamp(8.0, 72.0);
+        let ns_font = font
+            .and_then(|f| f.name.as_deref())
+            .and_then(|name| NSFont::fontWithName_size(&NSString::from_str(name), size))
+            .unwrap_or_else(|| NSFont::systemFontOfSize(size));
+        self.label.setFont(Some(&ns_font));
         self.label.setStringValue(&NSString::from_str(text));
         self.label.sizeToFit();
         let size = self.label.frame().size;

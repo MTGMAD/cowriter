@@ -242,7 +242,11 @@ fn font_before(el: AXUIElementRef, loc: isize) -> Option<FontHint> {
         }
         let name_key = CFString::new("AXFontName");
         let name = CFDictionaryGetValue(font as _, name_key.as_CFTypeRef());
-        let name = Cf::new(core_foundation_sys::base::CFRetain(name)).and_then(|n| n.as_string());
+        let name = if name.is_null() {
+            None
+        } else {
+            Cf::new(core_foundation_sys::base::CFRetain(name)).and_then(|n| n.as_string())
+        };
         Some(FontHint { name, size: value })
     }
 }
