@@ -29,7 +29,7 @@ XML
 
 python3 "$here/fake_server.py" &
 server=$!
-ibus-daemon --xim=no --panel=disable --emoji-extension=disable >"$tmp/daemon.log" 2>&1 &
+G_MESSAGES_DEBUG=all ibus-daemon --xim=no --panel=disable --emoji-extension=disable -v >"$tmp/daemon.log" 2>&1 &
 daemon=$!
 trap 'kill ${engine:-} $server $daemon 2>/dev/null || true; ${SUDO:-} rm -f /usr/share/ibus/component/cowriter-test.xml' EXIT
 sleep 2  # let the daemon and the stand-in server start
