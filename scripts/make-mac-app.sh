@@ -47,7 +47,9 @@ PLIST
 # Sign with a local certificate that stays the same between builds, so macOS
 # keeps the permissions you granted. Made once, in your login keychain.
 IDENTITY="Cowriter Local Signing"
-if ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+if [ -n "${CI:-}" ]; then
+  IDENTITY=-  # build machines can't answer keychain prompts
+elif ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
   echo "Creating a local signing certificate (one time only)..."
   TMP=$(mktemp -d)
   cat > "$TMP/cert.cnf" <<CNF
@@ -71,6 +73,7 @@ CNF
     echo "Could not create the signing certificate."
   rm -rf "$TMP"
 fi
+[ "$IDENTITY" != - ] && echo "Signing (if macOS asks to use the key, click Always Allow)..."
 if ! codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" "$APP" 2>/dev/null; then
   echo "Note: signing with the local certificate failed; using a temporary signature."
   echo "      macOS may ask for permissions again after this update."
