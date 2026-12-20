@@ -1,6 +1,6 @@
 //! The ghost-text panel: borderless, transparent, click-through, never focused.
 
-use crate::engine::Rect;
+use crate::engine::{FontHint, Rect};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
@@ -71,9 +71,13 @@ impl Overlay {
             .map(|s| s.frame().size.height)
             .unwrap_or(0.0);
         let caret_bottom = primary_height - (caret.y + caret.h);
-        // Center the label's line on the caret's line.
-        let y = caret_bottom + (caret.h - size.height) / 2.0;
-        let frame = NSRect::new(NSPoint::new(caret.x + 1.0, y), size);
+        // Sit on the same baseline as the text: align the label's bottom with the
+        // bottom of the caret's line, less the font's descent difference.
+        let descent = -ns_font.descender();
+        let line_descent = (caret.h - ns_font.ascender() - descent).max(0.0) / 2.0 + descent;
+        let y = caret_bottom + line_descent - descent - label_inset(&size, &ns_font);
+        // Labels pad their text by about 2 points on the left.
+        let frame = NSRect::new(NSPoint::new(caret.x - 2.0, y), size);
         self.panel.setFrame_display(frame, true);
         if !self.visible {
             self.panel.orderFrontRegardless();
@@ -87,4 +91,9 @@ impl Overlay {
             self.visible = false;
         }
     }
+}
+
+/// Extra space a label's cell puts below the font's descender.
+fn label_inset(size: &NSSize, font: &NSFont) -> f64 {
+    ((size.height - (font.ascender() - font.descender())) / 2.0).max(0.0)
 }

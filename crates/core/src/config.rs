@@ -8,6 +8,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Bumped when defaults change, so older files can be moved forward.
+    pub config_version: u32,
     /// Master switch.
     pub enabled: bool,
     /// Wait this long after the last keystroke before asking the model.
@@ -18,6 +20,9 @@ pub struct Config {
     pub min_context_chars: usize,
     /// How many characters before the caret are sent to the model.
     pub context_chars: usize,
+    /// Keep a private sample of your own writing on this computer, and use it
+    /// so suggestions match your style, names and phrases.
+    pub learn_style: bool,
     pub backend: BackendConfig,
     pub apps: AppRules,
 }
@@ -25,11 +30,13 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            config_version: CONFIG_VERSION,
             enabled: true,
-            debounce_ms: 150,
-            max_words: 8,
+            debounce_ms: 30,
+            max_words: 12,
             min_context_chars: 3,
             context_chars: 1500,
+            learn_style: true,
             backend: BackendConfig::default(),
             apps: AppRules::default(),
         }
@@ -46,6 +53,8 @@ pub enum BackendKind {
     /// Optional: any OpenAI-compatible chat endpoint, such as LM Studio or llama.cpp's `llama-server`.
     OpenAi,
 }
+
+pub const CONFIG_VERSION: u32 = 2;
 
 /// Which built-in model to use: `"standard"`, `"light"`, or a path to any `.gguf` file.
 pub const DEFAULT_BUILT_IN_MODEL: &str = "standard";
@@ -141,6 +150,30 @@ impl AppRules {
 }
 
 impl Config {
+    /// Moves a file written by an older version to the current defaults, keeping
+    /// anything the user changed. Returns true if something changed.
+    fn migrate(&mut self, text: &str) -> bool {
+        if text.contains("config_version") && self.config_version >= CONFIG_VERSION {
+            return false;
+        }
+        // Version 0: the first prototype defaulted to Ollama.
+        if !text.contains("built_in_model")
+            && self.backend.kind == BackendKind::Ollama
+            && self.backend.model == "gemma3:1b"
+        {
+            self.backend.kind = BackendKind::BuiltIn;
+        }
+        // Version 1 defaults: waited 150 ms and suggested 8 words.
+        if self.debounce_ms == 150 {
+            self.debounce_ms = 30;
+        }
+        if self.max_words == 8 {
+            self.max_words = 12;
+        }
+        self.config_version = CONFIG_VERSION;
+        true
+    }
+
     pub fn path() -> Option<PathBuf> {
         dirs::config_dir().map(|d| d.join("cowriter").join("config.toml"))
     }
@@ -154,12 +187,7 @@ impl Config {
             Ok(text) => {
                 let mut cfg: Self =
                     toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-                // Files written by the first prototype defaulted to Ollama; move them to the built-in model.
-                if !text.contains("built_in_model")
-                    && cfg.backend.kind == BackendKind::Ollama
-                    && cfg.backend.model == "gemma3:1b"
-                {
-                    cfg.backend.kind = BackendKind::BuiltIn;
+                if cfg.migrate(&text) {
                     let _ = std::fs::write(&path, toml::to_string_pretty(&cfg).unwrap_or_default());
                 }
                 Ok(cfg)
@@ -193,6 +221,20 @@ mod tests {
         assert!(!rules.allows("com.apple.Notes"));
         rules.enabled.push("com.1password.1password".into());
         assert!(!rules.allows("com.1password.1password"));
+    }
+
+    #[test]
+    fn migrates_old_files() {
+        let old = "debounce_ms = 150\nmax_words = 8\n[backend]\nkind = \"ollama\"\nmodel = \"gemma3:1b\"\n";
+        let mut cfg: Config = toml::from_str(old).unwrap();
+        assert!(cfg.migrate(old));
+        assert_eq!(cfg.debounce_ms, 30);
+        assert_eq!(cfg.max_words, 12);
+        assert_eq!(cfg.backend.kind, BackendKind::BuiltIn);
+        let custom = "config_version = 2\nmax_words = 5\n";
+        let mut cfg: Config = toml::from_str(custom).unwrap();
+        assert!(!cfg.migrate(custom));
+        assert_eq!(cfg.max_words, 5);
     }
 
     #[test]

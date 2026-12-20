@@ -78,14 +78,15 @@ impl BuiltIn {
                         return;
                     }
                 };
-                log::info!("model loaded in {:.1}s", started.elapsed().as_secs_f32());
-                let _ = ready_tx.send(Ok(()));
-
                 let mut worker = Worker {
                     model: &model,
                     ctx,
                     cached: Vec::new(),
                 };
+                // Run once so the GPU kernels are ready before the first real suggestion.
+                let _ = worker.complete("Hello", 2, 1);
+                log::info!("model loaded in {:.1}s", started.elapsed().as_secs_f32());
+                let _ = ready_tx.send(Ok(()));
                 while let Ok((prompt, max_tokens, max_words, reply)) = job_rx.recv() {
                     let t = Instant::now();
                     let result = worker.complete(&prompt, max_tokens, max_words);
@@ -107,10 +108,15 @@ impl Completer for BuiltIn {
     fn complete(&self, req: &CompletionRequest) -> Result<String, String> {
         // A base model continues best from the last real character, so drop
         // trailing spaces; the reply then starts with the space itself.
-        let prompt = req.full_text.trim_end().to_string();
-        if prompt.is_empty() {
+        let text = req.full_text.trim_end();
+        if text.is_empty() {
             return Ok(String::new());
         }
+        let prompt = if req.style_prefix.is_empty() {
+            text.to_string()
+        } else {
+            format!("{}\n\n{text}", req.style_prefix)
+        };
         let (tx, rx) = mpsc::channel();
         self.jobs
             .lock()

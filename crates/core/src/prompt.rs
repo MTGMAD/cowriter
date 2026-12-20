@@ -19,6 +19,9 @@ pub struct CompletionRequest {
     /// Everything before the caret (within `context_chars`), partial word included.
     /// Base models continue this directly.
     pub full_text: String,
+    /// A sample of the user's own writing, placed before `full_text` for base
+    /// models so they match the user's style. Changes rarely, so it stays cached.
+    pub style_prefix: String,
     pub max_words: usize,
     pub max_tokens: u32,
 }
@@ -68,6 +71,7 @@ pub fn build(
         context,
         partial: partial.to_string(),
         full_text: format!("{stable}{partial}"),
+        style_prefix: String::new(),
         max_words,
         // Roughly 1.5 tokens per word, plus slack for a partial word.
         max_tokens: (max_words as u32 * 2).max(8) + 4,

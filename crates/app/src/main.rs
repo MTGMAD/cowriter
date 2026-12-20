@@ -3,6 +3,7 @@
 mod engine;
 #[cfg(target_os = "macos")]
 mod macos;
+mod style;
 
 fn main() {
     init_logging();

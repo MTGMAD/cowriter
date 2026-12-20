@@ -19,6 +19,13 @@ pub struct Rect {
     pub h: f64,
 }
 
+/// The font of the text just before the caret, so the suggestion can match it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontHint {
+    pub name: Option<String>,
+    pub size: f64,
+}
+
 /// The focused text field, as the OS layer sees it.
 #[derive(Debug, Clone)]
 pub struct Field {
@@ -33,12 +40,13 @@ pub struct Field {
     pub secure: bool,
     /// True when text is selected; suggestions wait until it is not.
     pub has_selection: bool,
+    pub font: Option<FontHint>,
 }
 
 /// What the OS layer must provide.
 pub trait Platform {
     fn focused_field(&mut self) -> Option<Field>;
-    fn show(&mut self, text: &str, caret: Rect);
+    fn show(&mut self, text: &str, caret: Rect, font: Option<&FontHint>);
     fn hide(&mut self);
     /// Types text into the focused app as if the user had typed it.
     fn type_text(&mut self, text: &str);
@@ -87,12 +95,19 @@ pub struct Engine {
     paused_until: Option<Instant>,
     /// The backend is a base model that continues `full_text` directly.
     raw_continuation: bool,
+    /// Sample of the user's writing (only used with base models).
+    style: Option<crate::style::StyleMemory>,
 }
 
 impl Engine {
     pub fn new(config: Config) -> Result<Self, String> {
         let completer = cowriter_llm::from_config(&config.backend)?;
-        Ok(Self::with_completer(config, completer))
+        let learn = config.learn_style;
+        let mut engine = Self::with_completer(config, completer);
+        if learn && engine.raw_continuation {
+            engine.style = Some(crate::style::StyleMemory::load());
+        }
+        Ok(engine)
     }
 
     pub fn with_completer(config: Config, completer: Box<dyn Completer>) -> Self {
@@ -127,6 +142,7 @@ impl Engine {
             replies: rep_rx,
             paused_until: None,
             raw_continuation,
+            style: None,
         }
     }
 
@@ -249,12 +265,16 @@ impl Engine {
         if field.text_before_caret.trim().chars().count() < self.config.min_context_chars {
             return;
         }
-        let req = prompt::build(
+        let mut req = prompt::build(
             &field.text_before_caret,
             self.config.context_chars,
             self.config.max_words,
             field.app_name.as_deref(),
         );
+        if let Some(style) = &mut self.style {
+            style.observe(&field.app_id, &field.text_before_caret);
+            req.style_prefix = style.sample().to_string();
+        }
         self.generation += 1;
         self.pending = Some((
             self.generation,
@@ -305,7 +325,7 @@ impl Engine {
         if field.app_id != app_id || field.text_before_caret != text_before {
             return;
         }
-        platform.show(&text, field.caret);
+        platform.show(&text, field.caret, field.font.as_ref());
         self.shown = Some(Shown {
             suggestion: Suggestion::new(text_before, text),
             app_id,
@@ -323,7 +343,7 @@ impl Engine {
                         .ends_with(&shown.suggestion.context_tail()) =>
             {
                 shown.needs_redraw = false;
-                platform.show(&shown.suggestion.remaining, f.caret);
+                platform.show(&shown.suggestion.remaining, f.caret, f.font.as_ref());
             }
             _ => self.clear(platform),
         }
@@ -374,9 +394,10 @@ mod tests {
                 },
                 secure: false,
                 has_selection: false,
+                font: None,
             })
         }
-        fn show(&mut self, text: &str, _caret: Rect) {
+        fn show(&mut self, text: &str, _caret: Rect, _font: Option<&FontHint>) {
             self.shown = Some(text.to_string());
         }
         fn hide(&mut self) {

@@ -1,8 +1,9 @@
 # Cowriter settings. Copy the parts you want to change into your config.toml.
 
 enabled = true
-debounce_ms = 150        # pause after typing before asking the model
-max_words = 8            # longest suggestion
+debounce_ms = 30         # pause after typing before asking the model
+max_words = 12           # longest suggestion
+learn_style = true       # learn your writing style from a private local sample
 min_context_chars = 3    # don't suggest in nearly empty fields
 context_chars = 1500     # how much text before the caret the model sees
 

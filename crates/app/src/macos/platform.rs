@@ -2,7 +2,7 @@
 
 use super::ffi::*;
 use super::overlay::Overlay;
-use crate::engine::{Field, Platform, Rect};
+use crate::engine::{Field, FontHint, Platform, Rect};
 use core_foundation::base::TCFType;
 use core_foundation::boolean::CFBoolean;
 use core_foundation::string::CFString;
@@ -82,6 +82,7 @@ impl Platform for MacPlatform {
                 caret: Rect::default(),
                 secure: true,
                 has_selection: false,
+                font: None,
             });
         }
 
@@ -107,7 +108,13 @@ impl Platform for MacPlatform {
             ))
         })?;
 
-        let caret = caret_rect(el.0, loc)?;
+        let caret = caret_rect(el.0, loc, &text_before_caret)?;
+        let font = if loc > 0 {
+            font_before(el.0, loc)
+        } else {
+            None
+        };
+        log::trace!("caret {caret:?} font {font:?}");
         Some(Field {
             app_id,
             app_name,
@@ -115,11 +122,12 @@ impl Platform for MacPlatform {
             caret,
             secure: false,
             has_selection: sel.length > 0,
+            font,
         })
     }
 
-    fn show(&mut self, text: &str, caret: Rect) {
-        self.overlay.show(text, caret);
+    fn show(&mut self, text: &str, caret: Rect, font: Option<&FontHint>) {
+        self.overlay.show(text, caret, font);
     }
 
     fn hide(&mut self) {
@@ -132,8 +140,37 @@ impl Platform for MacPlatform {
 }
 
 /// Screen rectangle of the caret, top-left origin.
-fn caret_rect(el: AXUIElementRef, loc: isize) -> Option<Rect> {
-    // A zero-length range gives the caret itself in most apps.
+///
+/// The character just before the caret gives the most reliable line position:
+/// many apps (Notes among them) report odd rectangles for an empty range.
+fn caret_rect(el: AXUIElementRef, loc: isize, text_before: &str) -> Option<Rect> {
+    let prev_is_newline = text_before.ends_with('\n') || text_before.ends_with('\r');
+    if loc > 0 && !prev_is_newline {
+        let prev_len = text_before
+            .chars()
+            .last()
+            .map(|c| c.len_utf16() as isize)
+            .unwrap_or(1);
+        if let Some(r) = param_attr_range(
+            el,
+            "AXBoundsForRange",
+            CFRange {
+                location: loc - prev_len,
+                length: prev_len,
+            },
+        )
+        .and_then(|v| v.as_rect())
+        {
+            if r.size.height > 1.0 {
+                return Some(Rect {
+                    x: r.origin.x + r.size.width,
+                    y: r.origin.y,
+                    w: 0.0,
+                    h: r.size.height,
+                });
+            }
+        }
+    }
     if let Some(r) = param_attr_range(
         el,
         "AXBoundsForRange",
@@ -153,27 +190,59 @@ fn caret_rect(el: AXUIElementRef, loc: isize) -> Option<Rect> {
             });
         }
     }
-    // Otherwise use the right edge of the character before the caret.
-    if loc > 0 {
-        if let Some(r) = param_attr_range(
-            el,
-            "AXBoundsForRange",
-            CFRange {
-                location: loc - 1,
-                length: 1,
-            },
-        )
-        .and_then(|v| v.as_rect())
-        {
-            if r.size.height > 1.0 {
-                return Some(Rect {
-                    x: r.origin.x + r.size.width,
-                    y: r.origin.y,
-                    w: 0.0,
-                    h: r.size.height,
-                });
-            }
-        }
-    }
     None
+}
+
+/// The font of the character before the caret, read from the field's attributed text.
+fn font_before(el: AXUIElementRef, loc: isize) -> Option<FontHint> {
+    use core_foundation_sys::attributed_string::{
+        CFAttributedStringGetAttribute, CFAttributedStringGetLength, CFAttributedStringGetTypeID,
+    };
+    use core_foundation_sys::base::CFGetTypeID;
+    use core_foundation_sys::dictionary::{CFDictionaryGetTypeID, CFDictionaryGetValue};
+    use core_foundation_sys::number::{kCFNumberFloat64Type, CFNumberGetTypeID, CFNumberGetValue};
+
+    let attributed = param_attr_range(
+        el,
+        "AXAttributedStringForRange",
+        CFRange {
+            location: loc - 1,
+            length: 1,
+        },
+    )?;
+    unsafe {
+        if CFGetTypeID(attributed.0) != CFAttributedStringGetTypeID()
+            || CFAttributedStringGetLength(attributed.0 as _) < 1
+        {
+            return None;
+        }
+        let key = CFString::new("AXFont");
+        let font = CFAttributedStringGetAttribute(
+            attributed.0 as _,
+            0,
+            key.as_concrete_TypeRef(),
+            std::ptr::null_mut(),
+        );
+        if font.is_null() || CFGetTypeID(font) != CFDictionaryGetTypeID() {
+            return None;
+        }
+        let size_key = CFString::new("AXFontSize");
+        let size = CFDictionaryGetValue(font as _, size_key.as_CFTypeRef());
+        if size.is_null() || CFGetTypeID(size) != CFNumberGetTypeID() {
+            return None;
+        }
+        let mut value = 0f64;
+        if !CFNumberGetValue(
+            size as _,
+            kCFNumberFloat64Type,
+            &mut value as *mut f64 as *mut _,
+        ) || value < 4.0
+        {
+            return None;
+        }
+        let name_key = CFString::new("AXFontName");
+        let name = CFDictionaryGetValue(font as _, name_key.as_CFTypeRef());
+        let name = Cf::new(core_foundation_sys::base::CFRetain(name)).and_then(|n| n.as_string());
+        Some(FontHint { name, size: value })
+    }
 }

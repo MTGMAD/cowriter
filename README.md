@@ -73,6 +73,10 @@ if you want, using a model server you already run (Ollama, LM Studio) instead.
 
 Code editors and terminals are off by default; password managers are always off.
 
+To match how you write, Cowriter keeps the last ~2,000 characters you typed in other
+fields in `~/Library/Application Support/cowriter/style.txt` (readable only by you, never
+sent anywhere). Delete that file to reset it, or set `learn_style = false` to turn it off.
+
 ## Roadmap
 
 - [x] macOS prototype: suggestions, Tab / Shift+Tab / Esc, per-app rules, password-field skip
@@ -81,7 +85,7 @@ Code editors and terminals are off by default; password managers are always off.
 - [ ] Windows (UI Automation, keyboard hook, overlay)
 - [ ] Linux (AT-SPI; X11 first, then an IBus engine for Wayland)
 - [ ] Typo fixes, number-key word alternatives, emoji shortcodes
-- [ ] Learns your vocabulary (stored encrypted, on your machine only)
+- [x] Learns your writing style from a private sample on your machine (`style.txt` in the app data folder; encryption next)
 - [ ] Battery mode, terminal and coding-agent support, more languages
 
 ## Layout
