@@ -265,6 +265,11 @@ impl Engine {
         if field.text_before_caret.trim().chars().count() < self.config.min_context_chars {
             return;
         }
+        // Only finish a line the user has started: never guess on an empty line.
+        let line = field.text_before_caret.rsplit('\n').next().unwrap_or("");
+        if line.trim().chars().count() < 2 {
+            return;
+        }
         let mut req = prompt::build(
             &field.text_before_caret,
             self.config.context_chars,
@@ -486,6 +491,22 @@ mod tests {
         assert_eq!(f.shown, None);
         // Tab with nothing shown reaches the app.
         assert_eq!(e.on_key(Key::Tab, &mut f), KeyAction::PassThrough);
+    }
+
+    #[test]
+    fn nothing_on_an_empty_line() {
+        let mut e = engine("I am a stranger");
+        let mut f = FakeField {
+            app: "com.apple.Notes".into(),
+            text: "Hello, and Good Morning.\n".into(),
+            ..Default::default()
+        };
+        e.on_key(Key::Other, &mut f); // Return
+        for _ in 0..20 {
+            e.tick(&mut f);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(f.shown, None);
     }
 
     #[test]

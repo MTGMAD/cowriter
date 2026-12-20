@@ -40,7 +40,7 @@ impl Overlay {
         );
 
         let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        label.setTextColor(Some(&NSColor::systemGrayColor()));
         label.setDrawsBackground(false);
         label.setBezeled(false);
         label.setEditable(false);
