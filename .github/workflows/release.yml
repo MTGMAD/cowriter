@@ -1,0 +1,73 @@
+name: Release
+
+# Push a tag like v0.1.0-alpha.1 to publish test builds as a GitHub pre-release.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/make-mac-app.sh
+      - run: ditto -c -k --keepParent target/Cowriter.app Cowriter-macos-apple-silicon.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Cowriter-macos-apple-silicon.zip
+
+  linux:
+    # The oldest supported Ubuntu, so the build also runs on newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake clang libclang-dev
+      - run: cargo build --release -p cowriter
+      - name: Package
+        run: |
+          d=cowriter-linux-x86_64
+          mkdir $d
+          cp target/release/cowriter $d/
+          cp scripts/install-linux.sh $d/install.sh
+          cp assets/icon-1024.png $d/icon.png
+          cp LICENSE $d/
+          tar czf $d.tar.gz $d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: cowriter-linux-x86_64.tar.gz
+
+  release:
+    needs: [macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Test build. Expect rough edges.
+
+          **Mac (Apple Silicon):** download `Cowriter-macos-apple-silicon.zip`, unzip it, move Cowriter to Applications, then run this once in Terminal (the build isn't notarized by Apple):
+          `xattr -dr com.apple.quarantine /Applications/Cowriter.app`
+
+          **Ubuntu (GNOME, Wayland or X11):** download `cowriter-linux-x86_64.tar.gz`, then in Terminal:
+          `cd ~/Downloads && tar xzf cowriter-linux-x86_64.tar.gz && ./cowriter-linux-x86_64/install.sh`
+
+          **Windows:** not ready yet.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Cowriter $GITHUB_REF_NAME" --notes-file notes.md \
+            Cowriter-macos-apple-silicon.zip cowriter-linux-x86_64.tar.gz

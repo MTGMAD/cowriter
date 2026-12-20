@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Installs Cowriter on Ubuntu (GNOME) as an input source.
 #
-#   ./scripts/install-linux.sh
+#   ./scripts/install-linux.sh      (from the source code: builds it)
+#   ./install.sh                    (from a downloaded release)
 #
 # It installs build tools (asks for your password once), builds Cowriter,
 # downloads its model, registers it with IBus and adds it to GNOME's input
 # sources. Then pick "Cowriter" from the keyboard menu in the top bar.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 PREFIX=/usr/local
 BIN="$PREFIX/bin/cowriter"
@@ -16,26 +17,40 @@ COMPONENT=/usr/share/ibus/component/cowriter.xml
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
-say "1/6  Installing build tools (your password may be asked)..."
-sudo apt-get update -qq
-sudo apt-get install -y -qq build-essential cmake clang libclang-dev pkg-config git curl ibus >/dev/null
+if [ -x "$HERE/cowriter" ]; then
+    # A downloaded release: the program is already built.
+    say "1/6  Installing what Cowriter needs (your password may be asked)..."
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq ibus libgomp1 >/dev/null
+    say "2/6  Using the included build."
+    built="$HERE/cowriter"
+    icon="$HERE/icon.png"
+else
+    cd "$HERE/.."
+    say "1/6  Installing build tools (your password may be asked)..."
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq build-essential cmake clang libclang-dev pkg-config git curl ibus >/dev/null
 
-if ! command -v cargo >/dev/null 2>&1; then
-    if [ -x "$HOME/.cargo/bin/cargo" ]; then
-        export PATH="$HOME/.cargo/bin:$PATH"
-    else
-        say "     Installing Rust..."
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-        export PATH="$HOME/.cargo/bin:$PATH"
+    if ! command -v cargo >/dev/null 2>&1; then
+        if [ -x "$HOME/.cargo/bin/cargo" ]; then
+            export PATH="$HOME/.cargo/bin:$PATH"
+        else
+            say "     Installing Rust..."
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+        fi
     fi
+
+    say "2/6  Building Cowriter (takes a few minutes the first time)..."
+    cargo build --release -p cowriter
+    built=target/release/cowriter
+    icon=assets/icon-1024.png
 fi
 
-say "2/6  Building Cowriter (takes a few minutes the first time)..."
-cargo build --release -p cowriter
-
 say "3/6  Installing..."
-sudo install -Dm755 target/release/cowriter "$BIN"
-sudo install -Dm644 assets/icon-1024.png "$SHARE/icon.png"
+pkill -x cowriter 2>/dev/null || true
+sudo install -Dm755 "$built" "$BIN"
+sudo install -Dm644 "$icon" "$SHARE/icon.png"
 
 say "4/6  Downloading the model (one time only)..."
 "$BIN" --download-model
