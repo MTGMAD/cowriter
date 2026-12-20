@@ -1,9 +1,14 @@
 name: Release
 
-# Push a tag like v0.1.0-alpha.1 to publish test builds as a GitHub pre-release.
+# Every change on main refreshes the "alpha" pre-release with new test builds.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 jobs:
   macos:
@@ -58,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          Test build. Expect rough edges.
+          Test build of the latest code on main. Expect rough edges.
 
           **Mac (Apple Silicon):** download `Cowriter-macos-apple-silicon.zip`, unzip it, move Cowriter to Applications, then run this once in Terminal (the build isn't notarized by Apple):
           `xattr -dr com.apple.quarantine /Applications/Cowriter.app`
@@ -68,6 +73,7 @@ jobs:
 
           **Windows:** not ready yet.
           NOTES
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
-            --title "Cowriter $GITHUB_REF_NAME" --notes-file notes.md \
+          gh release delete alpha --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create alpha --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Cowriter alpha ($(echo $GITHUB_SHA | cut -c1-7))" --notes-file notes.md \
             Cowriter-macos-apple-silicon.zip cowriter-linux-x86_64.tar.gz
