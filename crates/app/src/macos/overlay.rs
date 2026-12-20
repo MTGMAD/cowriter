@@ -67,9 +67,29 @@ impl Overlay {
             .and_then(|name| NSFont::fontWithName_size(&NSString::from_str(name), size))
             .unwrap_or_else(|| NSFont::systemFontOfSize(size));
         self.label.setFont(Some(&ns_font));
-        self.label.setStringValue(&NSString::from_str(text));
-        self.label.sizeToFit();
-        let size = self.label.frame().size;
+        // Keep it on one line and inside the field: drop words from the end
+        // until it fits in the room the field has left (caret.w, 0 if unknown).
+        let room = if caret.w > 0.0 {
+            caret.w - 6.0
+        } else {
+            f64::MAX
+        };
+        let mut shown = text.to_string();
+        let size = loop {
+            self.label.setStringValue(&NSString::from_str(&shown));
+            self.label.sizeToFit();
+            let size = self.label.frame().size;
+            if size.width <= room {
+                break size;
+            }
+            match shown.trim_end().rfind(' ') {
+                Some(i) if i > 0 => shown.truncate(i),
+                _ => {
+                    self.hide();
+                    return;
+                }
+            }
+        };
 
         // Accessibility uses a top-left origin on the primary screen; AppKit uses bottom-left.
         let screens = NSScreen::screens(self.mtm);

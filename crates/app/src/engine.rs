@@ -265,9 +265,14 @@ impl Engine {
         if field.text_before_caret.trim().chars().count() < self.config.min_context_chars {
             return;
         }
-        // Only finish a line the user has started: never guess on an empty line.
-        let line = field.text_before_caret.rsplit('\n').next().unwrap_or("");
-        if line.trim().chars().count() < 2 {
+        // Only finish a sentence the user has started. Guessing a whole new
+        // sentence from nothing is where small models make things up.
+        if current_sentence(&field.text_before_caret)
+            .trim()
+            .chars()
+            .count()
+            < 2
+        {
             return;
         }
         let mut req = prompt::build(
@@ -352,6 +357,14 @@ impl Engine {
             }
             _ => self.clear(platform),
         }
+    }
+}
+
+/// The text after the last sentence end or line break.
+fn current_sentence(text: &str) -> &str {
+    match text.rfind(['.', '!', '?', '\n', '\r']) {
+        Some(i) => &text[i + 1..],
+        None => text,
     }
 }
 
@@ -491,6 +504,28 @@ mod tests {
         assert_eq!(f.shown, None);
         // Tab with nothing shown reaches the app.
         assert_eq!(e.on_key(Key::Tab, &mut f), KeyAction::PassThrough);
+    }
+
+    #[test]
+    fn sentence_starts() {
+        assert_eq!(current_sentence("Hi. I am"), " I am");
+        assert_eq!(current_sentence("Good Morning.\n"), "");
+        assert_eq!(current_sentence("no end yet"), "no end yet");
+    }
+
+    #[test]
+    fn nothing_after_a_sentence_ends() {
+        let mut e = engine("I am a stranger");
+        let mut f = FakeField {
+            app: "com.apple.Notes".into(),
+            ..Default::default()
+        };
+        type_key(&mut e, &mut f, "Good morning. ");
+        for _ in 0..20 {
+            e.tick(&mut f);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(f.shown, None);
     }
 
     #[test]

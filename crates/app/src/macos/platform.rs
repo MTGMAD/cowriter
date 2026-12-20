@@ -108,7 +108,11 @@ impl Platform for MacPlatform {
             ))
         })?;
 
-        let caret = caret_rect(el.0, loc, &text_before_caret)?;
+        let mut caret = caret_rect(el.0, loc, &text_before_caret)?;
+        // caret.w carries the room left before the field's (or window's) right edge.
+        if let Some(right) = right_edge(el.0) {
+            caret.w = (right - caret.x).max(0.0);
+        }
         let font = if loc > 0 {
             font_before(el.0, loc)
         } else {
@@ -191,6 +195,22 @@ fn caret_rect(el: AXUIElementRef, loc: isize, text_before: &str) -> Option<Rect>
         }
     }
     None
+}
+
+/// Right edge, in screen points, of the text field, or of its window if the
+/// field doesn't say. Suggestions must not run past it.
+fn right_edge(el: AXUIElementRef) -> Option<f64> {
+    let frame = |e: AXUIElementRef| {
+        attr(e, "AXFrame")
+            .and_then(|v| v.as_rect())
+            .filter(|r| r.size.width > 20.0)
+            .map(|r| r.origin.x + r.size.width)
+    };
+    let window = attr(el, "AXWindow").and_then(|w| frame(w.0));
+    match (frame(el), window) {
+        (Some(f), Some(w)) => Some(f.min(w)),
+        (f, w) => f.or(w),
+    }
 }
 
 /// The font of the character before the caret, read from the field's attributed text.
