@@ -78,6 +78,10 @@ struct Shown {
     app_id: String,
     /// Caret moved (by typing or accepting) and the overlay must be redrawn.
     needs_redraw: bool,
+    /// Where the suggestion was last drawn.
+    caret: Rect,
+    /// Ticks spent waiting for the app to move its caret.
+    waits: u8,
 }
 
 pub struct Engine {
@@ -167,11 +171,16 @@ impl Engine {
                     Some(s) => {
                         let ok = s.suggestion.on_typed(&typed);
                         s.needs_redraw = ok;
+                        s.waits = 0;
                         ok
                     }
                     None => false,
                 };
-                if !keep {
+                if keep {
+                    // Hide until the app has drawn the typed letter, so the old
+                    // suggestion never sits on top of it.
+                    platform.hide();
+                } else {
                     self.clear(platform);
                     self.last_input = Some(Instant::now());
                 }
@@ -203,7 +212,9 @@ impl Engine {
             self.last_input = Some(Instant::now());
         } else {
             shown.needs_redraw = true;
+            shown.waits = 0;
         }
+        platform.hide();
         // Give the app a moment to apply the typed text before reading the caret again.
         self.paused_until = Some(Instant::now() + Duration::from_millis(40));
         KeyAction::Replace(Some(text))
@@ -340,6 +351,8 @@ impl Engine {
             suggestion: Suggestion::new(text_before, text),
             app_id,
             needs_redraw: false,
+            caret: field.caret,
+            waits: 0,
         });
     }
 
@@ -352,7 +365,15 @@ impl Engine {
                     && f.text_before_caret
                         .ends_with(&shown.suggestion.context_tail()) =>
             {
+                // The app may report the new text before it moves the caret: wait
+                // a few ticks for the caret, rather than draw over the text.
+                let known = f.caret.h > 0.0;
+                if known && f.caret == shown.caret && shown.waits < 6 {
+                    shown.waits += 1;
+                    return;
+                }
                 shown.needs_redraw = false;
+                shown.caret = f.caret;
                 platform.show(&shown.suggestion.remaining, f.caret, f.font.as_ref());
             }
             _ => self.clear(platform),
@@ -404,8 +425,9 @@ mod tests {
                 app_id: self.app.clone(),
                 app_name: None,
                 text_before_caret: self.text.clone(),
+                // The caret moves along as text is typed.
                 caret: Rect {
-                    x: 10.0,
+                    x: 10.0 + 7.0 * self.text.chars().count() as f64,
                     y: 10.0,
                     w: 0.0,
                     h: 16.0,
@@ -504,6 +526,23 @@ mod tests {
         assert_eq!(f.shown, None);
         // Tab with nothing shown reaches the app.
         assert_eq!(e.on_key(Key::Tab, &mut f), KeyAction::PassThrough);
+    }
+
+    #[test]
+    fn hides_while_the_app_draws_the_letter() {
+        let mut e = engine("for your help today");
+        let mut f = FakeField {
+            app: "com.apple.Notes".into(),
+            ..Default::default()
+        };
+        type_key(&mut e, &mut f, "Thanks ");
+        wait_for_suggestion(&mut e, &mut f);
+        // Hidden the moment a letter is typed, until the app has drawn it.
+        e.on_key(Key::Text("f".into()), &mut f);
+        assert_eq!(f.shown, None);
+        f.text.push('f');
+        e.tick(&mut f);
+        assert_eq!(f.shown.as_deref(), Some("or your help today"));
     }
 
     #[test]

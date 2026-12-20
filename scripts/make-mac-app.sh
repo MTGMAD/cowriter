@@ -44,9 +44,38 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature, so macOS can remember the permissions you grant.
-# (After a rebuild macOS may ask again; a proper signing identity fixes that later.)
-codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+# Sign with a local certificate that stays the same between builds, so macOS
+# keeps the permissions you granted. Made once, in your login keychain.
+IDENTITY="Cowriter Local Signing"
+if ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+  echo "Creating a local signing certificate (one time only)..."
+  TMP=$(mktemp -d)
+  cat > "$TMP/cert.cnf" <<CNF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = $IDENTITY
+[ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+CNF
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$TMP/cert.cnf" \
+    -keyout "$TMP/key.pem" -out "$TMP/cert.pem" 2>/dev/null &&
+  /usr/bin/openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
+    -name "$IDENTITY" -passout pass:cowriter -out "$TMP/id.p12" &&
+  security import "$TMP/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" \
+    -P cowriter -T /usr/bin/codesign >/dev/null ||
+    echo "Could not create the signing certificate."
+  rm -rf "$TMP"
+fi
+if ! codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" "$APP" 2>/dev/null; then
+  echo "Note: signing with the local certificate failed; using a temporary signature."
+  echo "      macOS may ask for permissions again after this update."
+  codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+fi
 
 mkdir -p "$HOME/Applications"
 pkill -x Cowriter 2>/dev/null || true

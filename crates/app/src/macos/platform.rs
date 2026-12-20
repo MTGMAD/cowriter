@@ -18,6 +18,10 @@ pub struct MacPlatform {
     overlay: Overlay,
     /// Last app we asked to expose its accessibility tree (Chromium/Electron apps).
     prepared_pid: i32,
+    /// That app's accessibility element.
+    app_el: Option<Cf>,
+    /// Why the last read found no usable field, logged once per change.
+    last_miss: String,
 }
 
 impl MacPlatform {
@@ -30,6 +34,8 @@ impl MacPlatform {
             system,
             overlay: Overlay::new(mtm),
             prepared_pid: 0,
+            app_el: None,
+            last_miss: String::new(),
         }
     }
 
@@ -39,7 +45,9 @@ impl MacPlatform {
             return;
         }
         self.prepared_pid = pid;
-        if let Some(app) = Cf::new(unsafe { AXUIElementCreateApplication(pid) }) {
+        self.app_el = Cf::new(unsafe { AXUIElementCreateApplication(pid) });
+        if let Some(app) = &self.app_el {
+            unsafe { AXUIElementSetMessagingTimeout(app.0, 0.15) };
             let yes = CFBoolean::true_value();
             for name in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
                 let name = CFString::new(name);
@@ -55,6 +63,25 @@ impl MacPlatform {
     }
 }
 
+impl MacPlatform {
+    /// Logs, once, why this app's field can't be read, to help support new apps.
+    fn miss(&mut self, app_id: &str, why: &str) -> Option<Field> {
+        let key = format!("{app_id}: {why}");
+        if key != self.last_miss {
+            log::info!("no suggestions in {key}");
+            self.last_miss = key;
+        }
+        None
+    }
+
+    /// The focused element: asked system-wide first, then of the app itself
+    /// (some Electron apps only answer the second).
+    fn focused_element(&self) -> Option<Cf> {
+        attr(self.system.0, "AXFocusedUIElement")
+            .or_else(|| attr(self.app_el.as_ref()?.0, "AXFocusedUIElement"))
+    }
+}
+
 impl Platform for MacPlatform {
     fn focused_field(&mut self) -> Option<Field> {
         let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
@@ -66,7 +93,9 @@ impl Platform for MacPlatform {
             .unwrap_or_default();
         self.prepare_app(app.processIdentifier());
 
-        let el = attr(self.system.0, "AXFocusedUIElement")?;
+        let Some(el) = self.focused_element() else {
+            return self.miss(&app_id, "no focused element");
+        };
         let role = attr(el.0, "AXRole")
             .and_then(|v| v.as_string())
             .unwrap_or_default();
@@ -86,7 +115,9 @@ impl Platform for MacPlatform {
             });
         }
 
-        let sel = attr(el.0, "AXSelectedTextRange")?.as_range()?;
+        let Some(sel) = attr(el.0, "AXSelectedTextRange").and_then(|v| v.as_range()) else {
+            return self.miss(&app_id, &format!("{role} has no text selection range"));
+        };
         let loc = sel.location;
         let start = (loc - READ_CHARS).max(0);
         let text_before_caret = param_attr_range(
@@ -106,9 +137,14 @@ impl Platform for MacPlatform {
             Some(String::from_utf16_lossy(
                 &utf16[(start as usize).min(end)..end],
             ))
-        })?;
+        });
+        let Some(text_before_caret) = text_before_caret else {
+            return self.miss(&app_id, &format!("{role} gave no text"));
+        };
 
-        let mut caret = caret_rect(el.0, loc, &text_before_caret)?;
+        let Some(mut caret) = caret_rect(el.0, loc, &text_before_caret) else {
+            return self.miss(&app_id, &format!("{role} gave no caret position"));
+        };
         // caret.w carries the room left before the field's (or window's) right edge.
         if let Some(right) = right_edge(el.0) {
             caret.w = (right - caret.x).max(0.0);
@@ -119,6 +155,7 @@ impl Platform for MacPlatform {
             None
         };
         log::trace!("caret {caret:?} font {font:?}");
+        self.last_miss.clear();
         Some(Field {
             app_id,
             app_name,
