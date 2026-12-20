@@ -20,7 +20,13 @@ def pump(sec):
     end=time.time()+sec
     while time.time()<end:
         GLib.MainContext.default().iteration(False); time.sleep(0.005)
-pump(1.0)
+# IBus starts the engine process on first use; give it time on slow machines.
+for _ in range(30):
+    pump(0.5)
+    e = ctx.get_engine()
+    if e and e.get_name() == "cowriter":
+        break
+    ctx.set_engine("cowriter")
 assert ctx.get_engine() and ctx.get_engine().get_name() == "cowriter", "engine not selected"
 text=""
 def surround():

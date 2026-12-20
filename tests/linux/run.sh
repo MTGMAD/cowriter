@@ -33,6 +33,7 @@ ibus-daemon --xim=no --panel=disable --emoji-extension=disable >"$tmp/daemon.log
 daemon=$!
 trap 'kill $server $daemon 2>/dev/null || true; ${SUDO:-} rm -f /usr/share/ibus/component/cowriter-test.xml' EXIT
 sleep 2  # let the daemon and the stand-in server start
+ibus list-engine 2>/dev/null | grep -i cowriter || echo "IBus does not list the cowriter engine"
 status=0
 python3 "$here/ibus_client.py" || status=$?
 if [ $status -ne 0 ]; then
