@@ -27,6 +27,11 @@ for _ in range(30):
     if e and e.get_name() == "cowriter":
         break
     ctx.set_engine("cowriter")
+if not (ctx.get_engine() and ctx.get_engine().get_name() == "cowriter"):
+    print("engines IBus knows:", [e.get_name() for e in bus.list_engines()][:10], "...")
+    print("cowriter known:", bus.get_engines_by_names(["cowriter"]))
+    print("context engine:", ctx.get_engine() and ctx.get_engine().get_name())
+    print("global engine:", bus.get_global_engine() and bus.get_global_engine().get_name())
 assert ctx.get_engine() and ctx.get_engine().get_name() == "cowriter", "engine not selected"
 text=""
 def surround():
