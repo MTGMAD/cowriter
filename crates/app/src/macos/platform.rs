@@ -111,6 +111,7 @@ impl Platform for MacPlatform {
                 caret: Rect::default(),
                 secure: true,
                 has_selection: false,
+                mid_line: false,
                 font: None,
             });
         }
@@ -163,6 +164,7 @@ impl Platform for MacPlatform {
             caret,
             secure: false,
             has_selection: sel.length > 0,
+            mid_line: text_follows(el.0, loc),
             font,
         })
     }
@@ -232,6 +234,21 @@ fn caret_rect(el: AXUIElementRef, loc: isize, text_before: &str) -> Option<Rect>
         }
     }
     None
+}
+
+/// True when the character after the caret is on the same line.
+fn text_follows(el: AXUIElementRef, loc: isize) -> bool {
+    param_attr_range(
+        el,
+        "AXStringForRange",
+        CFRange {
+            location: loc,
+            length: 1,
+        },
+    )
+    .and_then(|v| v.as_string())
+    .and_then(|t| t.chars().next())
+    .is_some_and(|c| c != '\n' && c != '\r' && c != '\u{2028}')
 }
 
 /// Right edge, in screen points, of the text field, or of its window if the

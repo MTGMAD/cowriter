@@ -61,6 +61,8 @@ pub struct IbusPlatform {
     /// Text before the cursor, from SetSurroundingText.
     text_before: Option<String>,
     has_selection: bool,
+    /// Text follows the cursor on its line.
+    mid_line: bool,
     purpose: u32,
     hints: u32,
     out: Vec<Out>,
@@ -85,6 +87,7 @@ impl Platform for IbusPlatform {
             secure: matches!(self.purpose, PURPOSE_PASSWORD | PURPOSE_PIN)
                 || self.hints & HINT_PRIVATE != 0,
             has_selection: self.has_selection,
+            mid_line: self.mid_line,
             font: None,
         })
     }
@@ -370,6 +373,10 @@ impl IbusEngine {
         self.with(|s| {
             s.platform.text_before = Some(before_cursor(&text, cursor_pos));
             s.platform.has_selection = cursor_pos != anchor_pos;
+            s.platform.mid_line = text
+                .chars()
+                .nth(cursor_pos as usize)
+                .is_some_and(|c| c != '\n' && c != '\r');
         });
     }
 

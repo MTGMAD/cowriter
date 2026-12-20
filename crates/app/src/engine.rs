@@ -40,6 +40,9 @@ pub struct Field {
     pub secure: bool,
     /// True when text is selected; suggestions wait until it is not.
     pub has_selection: bool,
+    /// True when more text follows the caret on its line (the user went back
+    /// to edit): suggestions only show at the end of a line.
+    pub mid_line: bool,
     pub font: Option<FontHint>,
 }
 
@@ -263,7 +266,11 @@ impl Engine {
 
     fn usable_field(&self, platform: &mut dyn Platform) -> Option<Field> {
         let field = platform.focused_field()?;
-        if field.secure || field.has_selection || !self.config.apps.allows(&field.app_id) {
+        if field.secure
+            || field.has_selection
+            || field.mid_line
+            || !self.config.apps.allows(&field.app_id)
+        {
             return None;
         }
         Some(field)
@@ -417,6 +424,7 @@ mod tests {
         text: String,
         app: String,
         shown: Option<String>,
+        mid_line: bool,
     }
 
     impl Platform for FakeField {
@@ -434,6 +442,7 @@ mod tests {
                 },
                 secure: false,
                 has_selection: false,
+                mid_line: self.mid_line,
                 font: None,
             })
         }
@@ -543,6 +552,22 @@ mod tests {
         f.text.push('f');
         e.tick(&mut f);
         assert_eq!(f.shown.as_deref(), Some("or your help today"));
+    }
+
+    #[test]
+    fn nothing_when_editing_mid_line() {
+        let mut e = engine("for your help");
+        let mut f = FakeField {
+            app: "com.apple.Notes".into(),
+            mid_line: true,
+            ..Default::default()
+        };
+        type_key(&mut e, &mut f, "Thanks ");
+        for _ in 0..20 {
+            e.tick(&mut f);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(f.shown, None);
     }
 
     #[test]
