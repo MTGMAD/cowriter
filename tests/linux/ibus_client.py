@@ -15,7 +15,7 @@ ctx.connect('hide-preedit-text', lambda c: events.append(('hide',)))
 caps=IBus.Capabilite.PREEDIT_TEXT|IBus.Capabilite.SURROUNDING_TEXT|IBus.Capabilite.FOCUS
 ctx.set_capabilities(caps)
 ctx.focus_in()
-ctx.set_engine("cowriter")
+bus.set_global_engine("cowriter")  # what GNOME Shell does
 def pump(sec):
     end=time.time()+sec
     while time.time()<end:
@@ -26,7 +26,7 @@ for _ in range(30):
     e = ctx.get_engine()
     if e and e.get_name() == "cowriter":
         break
-    ctx.set_engine("cowriter")
+    bus.set_global_engine("cowriter")  # what GNOME Shell does
 if not (ctx.get_engine() and ctx.get_engine().get_name() == "cowriter"):
     print("engines IBus knows:", [e.get_name() for e in bus.list_engines()][:10], "...")
     print("cowriter known:", bus.get_engines_by_names(["cowriter"]))
