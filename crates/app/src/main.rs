@@ -1,12 +1,15 @@
 //! Cowriter: free, on-device AI autocomplete for any app.
 
 mod engine;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod style;
 
 fn main() {
     init_logging();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let config = match cowriter_core::Config::load_or_create() {
         Ok(c) => c,
         Err(e) => fatal("Could not read the Cowriter settings file.", &e),
@@ -16,6 +19,18 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     macos::check_permissions();
+
+    let download_only = args.iter().any(|a| a == "--download-model");
+    #[cfg(not(target_os = "macos"))]
+    let ibus = args.iter().any(|a| a == "--ibus");
+    #[cfg(not(target_os = "macos"))]
+    if !ibus && !download_only {
+        eprintln!(
+            "Cowriter on Linux runs as a GNOME input source.\n\
+             Install it with: ./scripts/install-linux.sh"
+        );
+        std::process::exit(2);
+    }
 
     if config.backend.kind == cowriter_core::BackendKind::BuiltIn {
         if let Err(e) = ensure_model(&config.backend.built_in_model) {
@@ -30,6 +45,15 @@ fn main() {
         );
     }
 
+    if download_only {
+        println!("The Cowriter model is ready.");
+        return;
+    }
+
+    #[cfg(target_os = "linux")]
+    linux::ibus::run(config);
+
+    #[cfg(not(target_os = "linux"))]
     let engine = match engine::Engine::new(config) {
         Ok(e) => e,
         Err(e) => fatal("Cowriter could not start its model.", &e),
@@ -38,10 +62,10 @@ fn main() {
     #[cfg(target_os = "macos")]
     macos::run(engine);
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
         drop(engine);
-        eprintln!("Cowriter runs on macOS for now. Windows and Linux support is in progress.");
+        eprintln!("Cowriter does not run on Windows yet.");
         std::process::exit(2);
     }
 }

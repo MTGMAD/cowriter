@@ -4,7 +4,7 @@ Free, open-source AI autocomplete for any app. Cowriter suggests the rest of you
 sentence as you type, in grey at the caret. Press **Tab** to take the next word.
 No account, no subscription, no daily limit, and your text never leaves your computer.
 
-> Status: early prototype. macOS (Apple Silicon) works today; Windows and Linux are next.
+> Status: early prototype. macOS (Apple Silicon) and Linux with GNOME (Wayland or X11) work; Windows is next.
 
 ## How it works
 
@@ -62,6 +62,25 @@ Then open Cowriter again.
 
 Use `RUST_LOG=cowriter=debug,cowriter_llm=debug cargo run --release` to see each request and reply.
 
+## Try it on Ubuntu (GNOME, Wayland or X11)
+
+On Wayland no app may read another app's text, but an input method may. So on Linux
+Cowriter is an IBus input source: GNOME sends it every key and the text around the
+cursor, and it shows the suggestion inline, after the cursor.
+
+```sh
+git clone https://github.com/MTGMAD/cowriter.git ~/cowriter && ~/cowriter/scripts/install-linux.sh
+```
+
+Then pick **Cowriter** from the keyboard menu in the top bar (or press Super+Space)
+and type in any app. It keeps your keyboard layout. To update, run
+`cd ~/cowriter && git pull && ./scripts/install-linux.sh` again.
+
+Notes: the suggestion shows as the app's "preedit" text, which most GTK apps draw
+grey and some draw underlined. Apps that don't tell input methods the text around
+the cursor (some Electron apps, older Qt apps) get no suggestions. Logs are in
+`~/.local/share/cowriter/logs/cowriter.log`.
+
 ## Settings
 
 The first run writes a config file to
@@ -83,7 +102,8 @@ sent anywhere). Delete that file to reset it, or set `learn_style = false` to tu
 - [x] Built-in model (llama.cpp), so nothing else needs installing
 - [ ] Settings window and menu-bar icon (Tauri)
 - [ ] Windows (UI Automation, keyboard hook, overlay)
-- [ ] Linux (AT-SPI; X11 first, then an IBus engine for Wayland)
+- [x] Linux on GNOME, Wayland or X11 (IBus input engine)
+- [ ] Linux on KDE and other desktops
 - [ ] Typo fixes, number-key word alternatives, emoji shortcodes
 - [x] Learns your writing style from a private sample on your machine (`style.txt` in the app data folder; encryption next)
 - [ ] Battery mode, terminal and coding-agent support, more languages

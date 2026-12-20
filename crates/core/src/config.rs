@@ -131,6 +131,7 @@ pub const OFF_BY_DEFAULT: &[&str] = &[
     "windowsterminal.exe",
     "code",
     "gnome-terminal-server",
+    "terminal", // Linux: any field that says it is a terminal
     "konsole",
 ];
 

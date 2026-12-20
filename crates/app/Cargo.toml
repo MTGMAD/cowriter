@@ -18,3 +18,6 @@ core-foundation-sys = "0.8"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSThread", "NSAttributedString"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPanel", "NSWindow", "NSView", "NSTextField", "NSControl", "NSColor", "NSFont", "NSScreen", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSGraphics", "NSText", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSMenu", "NSMenuItem", "NSImage", "NSAlert", "NSCell"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
