@@ -31,13 +31,18 @@ python3 "$here/fake_server.py" &
 server=$!
 ibus-daemon --xim=no --panel=disable --emoji-extension=disable >"$tmp/daemon.log" 2>&1 &
 daemon=$!
-trap 'kill $server $daemon 2>/dev/null || true; ${SUDO:-} rm -f /usr/share/ibus/component/cowriter-test.xml' EXIT
+trap 'kill ${engine:-} $server $daemon 2>/dev/null || true; ${SUDO:-} rm -f /usr/share/ibus/component/cowriter-test.xml' EXIT
 sleep 2  # let the daemon and the stand-in server start
+# Start the engine ourselves so its output is captured (IBus would start it otherwise).
+RUST_LOG=cowriter=debug "$bin" --ibus >"$tmp/engine.out" 2>&1 &
+engine=$!
+sleep 1
 ibus list-engine 2>/dev/null | grep -i cowriter || echo "IBus does not list the cowriter engine"
 status=0
 python3 "$here/ibus_client.py" || status=$?
 if [ $status -ne 0 ]; then
     echo "--- cowriter log"; cat "$XDG_DATA_HOME/cowriter/logs/cowriter.log" || true
+    echo "--- engine output"; cat "$tmp/engine.out" || true
     echo "--- ibus-daemon log"; cat "$tmp/daemon.log" || true
 fi
 exit $status
